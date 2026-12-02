@@ -9,7 +9,7 @@ const instrumentSans = Instrument_Sans({
 
 export const metadata: Metadata = {
   title: "Betaling · Plorea",
-  description: "Sikker betaling drevet av done°",
+  description: "Sikker betaling drevet av Done Pay",
   robots: { index: false, follow: false },
 };
 

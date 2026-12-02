@@ -227,7 +227,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
     return () => clearTimeout(timer);
   }, [status.kind, link.returnUrl]);
 
-  const merchantName = link.merchantName ?? "Betaling";
+  const merchantName = link.payeeName ?? link.merchantName ?? "Betaling";
   const initial = merchantName.trim().charAt(0).toUpperCase() || "•";
   const showDropin = status.kind === "loading" || status.kind === "ready";
 
@@ -331,10 +331,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
           />
 
           <p className="pay-footer">
-            Ingen gebyr · Drevet av{" "}
-            <span className="wordmark">
-              done<span className="wordmark-degree">°</span>
-            </span>{" "}
+            Ingen gebyr · Drevet av Done Pay{" "}
             <span className="pay-footer-sep">|</span>{" "}
             <a href={TERMS_URL} target="_blank" rel="noreferrer">
               Vilkår

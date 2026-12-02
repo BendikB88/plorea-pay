@@ -28,6 +28,12 @@ export type PaymentLink = {
   amount: number;
   currency: string;
   merchantName?: string;
+  /**
+   * Who the payer is paying, from the API (0.89.0): the caller's name, then
+   * the onboarded merchant, then the tenant's company name. Absent when the
+   * API found none; the page then falls back to merchantName and "Betaling".
+   */
+  payeeName?: string;
   orgNr?: string;
   email?: string;
   returnUrl?: string;
@@ -75,6 +81,7 @@ function normalize(id: string, raw: Record<string, unknown>): PaymentLink {
     amount: typeof raw.amount === "number" ? raw.amount : 0,
     currency: str(raw.currency) ?? "NOK",
     merchantName: str(raw.merchantName),
+    payeeName: str(raw.payeeName),
     orgNr: str(raw.merchantOrgNr) ?? str(raw.orgNr),
     email: str(raw.email) ?? str(raw.shopperEmail),
     returnUrl: safeRedirectUrl(str(raw.returnUrl)),
