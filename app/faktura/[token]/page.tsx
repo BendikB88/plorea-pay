@@ -271,7 +271,7 @@ export default async function Page({
           <section className="invoice-route">
             <div className="invoice-route-text">
               <p className="invoice-route-label">Betal online</p>
-              <p className="invoice-route-url">pay.plorea.no/faktura/{token}</p>
+              <p className="invoice-route-url">{new URL(PAY_PAGE_ORIGIN).host}/faktura/{token}</p>
             </div>
             <Qr value={`${PAY_PAGE_ORIGIN}/faktura/${token}`} size={96} />
           </section>
