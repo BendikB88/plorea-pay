@@ -151,6 +151,14 @@ body {
   letter-spacing: -0.02em;
 }
 
+/* Kortregistrering: hva beløpet er for. */
+.pay-setup-note {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
 /* Høyre: Adyen Drop-in */
 .pay-checkout {
   padding: 40px 36px;

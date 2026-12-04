@@ -28,27 +28,62 @@ type ConfigResponse = {
   environment: "test" | "live";
 };
 
-function messageForResultCode(resultCode: string): Status {
+/**
+ * The words on the page, for a payment and for a card registration
+ * (kind "setup", 4 December 2026). A payment link reads exactly what it read
+ * before; the registration says what is actually happening — a card is saved
+ * for later charges, and 1,00 kr confirms it.
+ */
+const TEXT = {
+  payment: {
+    loading: "Laster betalingsmåter …",
+    verifying: "Bekrefter betalingen …",
+    totalLabel: "Å betale",
+    successTitle: "Betalingen er gjennomført",
+    pendingTitle: "Betalingen behandles",
+    errorTitle: "Betalingen ble ikke fullført",
+    pending: "Betalingen er mottatt og under behandling. Du får beskjed så snart den er bekreftet.",
+    refused: "Betalingen ble avvist. Prøv et annet kort eller kontakt banken din.",
+    cancelled: "Betalingen ble avbrutt.",
+    failed: "Betalingen kunne ikke fullføres. Prøv igjen om litt.",
+    startFailed: "Vi fikk ikke startet betalingen. Prøv igjen om litt.",
+    sdkError: "Noe gikk galt med betalingen. Last siden på nytt og prøv igjen.",
+    redirectFailed:
+      "Vi fikk ikke bekreftet betalingen. Ta kontakt hvis beløpet er trukket fra kontoen din.",
+    fallbackName: "Betaling",
+  },
+  setup: {
+    loading: "Laster kortregistrering …",
+    verifying: "Bekrefter kortet …",
+    totalLabel: "Bekreftelsesbeløp",
+    successTitle: "Kortet er lagret",
+    pendingTitle: "Kortet behandles",
+    errorTitle: "Kortet ble ikke lagret",
+    pending: "Kortet er mottatt og under behandling. Du får beskjed så snart det er bekreftet.",
+    refused: "Kortet ble avvist. Prøv et annet kort eller kontakt banken din.",
+    cancelled: "Kortregistreringen ble avbrutt.",
+    failed: "Kortet kunne ikke lagres. Prøv igjen om litt.",
+    startFailed: "Vi fikk ikke startet kortregistreringen. Prøv igjen om litt.",
+    sdkError: "Noe gikk galt med kortregistreringen. Last siden på nytt og prøv igjen.",
+    redirectFailed:
+      "Vi fikk ikke bekreftet kortet. Ta kontakt hvis beløpet er trukket fra kontoen din.",
+    fallbackName: "Kortregistrering",
+  },
+} as const;
+
+type Text = (typeof TEXT)[keyof typeof TEXT];
+
+function messageForResultCode(resultCode: string, text: Text): Status {
   switch (resultCode) {
     case "Pending":
     case "Received":
-      return {
-        kind: "pending",
-        message:
-          "Betalingen er mottatt og under behandling. Du får beskjed så snart den er bekreftet.",
-      };
+      return { kind: "pending", message: text.pending };
     case "Refused":
-      return {
-        kind: "error",
-        message: "Betalingen ble avvist. Prøv et annet kort eller kontakt banken din.",
-      };
+      return { kind: "error", message: text.refused };
     case "Cancelled":
-      return { kind: "error", message: "Betalingen ble avbrutt." };
+      return { kind: "error", message: text.cancelled };
     default:
-      return {
-        kind: "error",
-        message: "Betalingen kunne ikke fullføres. Prøv igjen om litt.",
-      };
+      return { kind: "error", message: text.failed };
   }
 }
 
@@ -76,6 +111,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const redirectHandledRef = useRef(false);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
+  const text: Text = link.kind === "setup" ? TEXT.setup : TEXT.payment;
 
   useEffect(() => {
     let cancelled = false;
@@ -85,14 +121,14 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
       setStatus(
         resultCode === "Authorised"
           ? { kind: "success" }
-          : messageForResultCode(resultCode)
+          : messageForResultCode(resultCode, text)
       );
 
     const reportAdyenError = (error: unknown) => {
       console.error("Adyen-feil", error);
       setStatus({
         kind: "error",
-        message: "Noe gikk galt med betalingen. Last siden på nytt og prøv igjen.",
+        message: text.sdkError,
       });
     };
 
@@ -130,7 +166,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
           amount: { value: link.amount, currency: link.currency },
           onPaymentCompleted: (data) => applyResultCode(data.resultCode),
           onPaymentFailed: (data) =>
-            setStatus(messageForResultCode(data?.resultCode ?? "")),
+            setStatus(messageForResultCode(data?.resultCode ?? "", text)),
           onError: reportAdyenError,
         });
 
@@ -139,8 +175,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
         console.error("Kunne ikke fullføre betalingen etter redirect", error);
         setStatus({
           kind: "error",
-          message:
-            "Vi fikk ikke bekreftet betalingen. Ta kontakt hvis beløpet er trukket fra kontoen din.",
+          message: text.redirectFailed,
         });
       } finally {
         stripRedirectParams();
@@ -168,7 +203,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
           amount: { value: link.amount, currency: link.currency },
           onPaymentCompleted: (data) => applyResultCode(data.resultCode),
           onPaymentFailed: (data) =>
-            setStatus(messageForResultCode(data?.resultCode ?? "")),
+            setStatus(messageForResultCode(data?.resultCode ?? "", text)),
           onError: reportAdyenError,
         });
 
@@ -185,7 +220,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
         console.error("Kunne ikke starte betalingen", error);
         setStatus({
           kind: "error",
-          message: "Vi fikk ikke startet betalingen. Prøv igjen om litt.",
+          message: text.startFailed,
         });
       }
     }
@@ -213,7 +248,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
         // Drop-in var allerede fjernet.
       }
     };
-  }, [link.id, link.amount, link.currency]);
+  }, [link.id, link.amount, link.currency, text]);
 
   // La success-meldingen stå litt før vi sender kunden tilbake til avsender.
   useEffect(() => {
@@ -227,7 +262,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
     return () => clearTimeout(timer);
   }, [status.kind, link.returnUrl]);
 
-  const merchantName = link.payeeName ?? link.merchantName ?? "Betaling";
+  const merchantName = link.payeeName ?? link.merchantName ?? text.fallbackName;
   const initial = merchantName.trim().charAt(0).toUpperCase() || "•";
   const showDropin = status.kind === "loading" || status.kind === "ready";
 
@@ -264,11 +299,17 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
           </dl>
 
           <div className="pay-total">
-            <span className="pay-total-label">Å betale</span>
+            <span className="pay-total-label">{text.totalLabel}</span>
             <span className="pay-total-value">
               {formatAmount(link.amount, link.currency)}
             </span>
           </div>
+
+          {link.kind === "setup" ? (
+            <p className="pay-setup-note">
+              Kortet lagres for senere trekk. Beløpet bekrefter at kortet er ditt.
+            </p>
+          ) : null}
 
           {link.invoice_url ? (
             <a
@@ -284,11 +325,11 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
 
         <section className="pay-checkout">
           {status.kind === "loading" ? (
-            <p className="pay-status pay-status-muted">Laster betalingsmåter …</p>
+            <p className="pay-status pay-status-muted">{text.loading}</p>
           ) : null}
 
           {status.kind === "verifying" ? (
-            <p className="pay-status pay-status-muted">Bekrefter betalingen …</p>
+            <p className="pay-status pay-status-muted">{text.verifying}</p>
           ) : null}
 
           {status.kind === "success" ? (
@@ -296,9 +337,11 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
               <span className="pay-result-icon pay-result-icon-success" aria-hidden="true">
                 ✓
               </span>
-              <h2 className="pay-result-title">Betalingen er gjennomført</h2>
+              <h2 className="pay-result-title">{text.successTitle}</h2>
               <p className="pay-result-body">
-                Takk! Kvittering sendes til deg{link.email ? ` på ${link.email}` : ""}.
+                {link.kind === "setup"
+                  ? "Takk! Kortet er klart for senere trekk."
+                  : `Takk! Kvittering sendes til deg${link.email ? ` på ${link.email}` : ""}.`}
                 {link.returnUrl ? " Du sendes tilbake om et øyeblikk …" : ""}
               </p>
             </div>
@@ -309,7 +352,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
               <span className="pay-result-icon" aria-hidden="true">
                 ⏳
               </span>
-              <h2 className="pay-result-title">Betalingen behandles</h2>
+              <h2 className="pay-result-title">{text.pendingTitle}</h2>
               <p className="pay-result-body">{status.message}</p>
             </div>
           ) : null}
@@ -319,7 +362,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
               <span className="pay-result-icon pay-result-icon-error" aria-hidden="true">
                 !
               </span>
-              <h2 className="pay-result-title">Betalingen ble ikke fullført</h2>
+              <h2 className="pay-result-title">{text.errorTitle}</h2>
               <p className="pay-result-body">{status.message}</p>
             </div>
           ) : null}

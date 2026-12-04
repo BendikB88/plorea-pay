@@ -1,4 +1,10 @@
-export default function LinkUnavailable({ message }: { message: string }) {
+export default function LinkUnavailable({
+  message,
+  body = "Kontakt avsender for å få en ny betalingslenke.",
+}: {
+  message: string;
+  body?: string;
+}) {
   return (
     <main className="unavailable">
       <div className="unavailable-inner">
@@ -6,9 +12,7 @@ export default function LinkUnavailable({ message }: { message: string }) {
           done<span className="wordmark-degree">°</span>
         </span>
         <h1 className="unavailable-title">{message}</h1>
-        <p className="unavailable-body">
-          Kontakt avsender for å få en ny betalingslenke.
-        </p>
+        <p className="unavailable-body">{body}</p>
       </div>
     </main>
   );

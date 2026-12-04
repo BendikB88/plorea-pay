@@ -40,7 +40,19 @@ export type PaymentLink = {
   invoice_url?: string;
   environment: "test" | "live";
   expired: boolean;
+  /**
+   * "setup" for a card registration (API USE_OWN_SETUP_PAGE, 4 December
+   * 2026): the page stores a card instead of taking a payment. The API leaves
+   * the field out on a payment link, so every payment link reads "payment"
+   * and renders exactly as before.
+   */
+  kind: "payment" | "setup";
+  /** Only on a setup link: whether a session may still be opened on it. */
+  setupStatus?: SetupStatus;
 };
+
+const SETUP_STATUSES = ["pending", "completed", "expired", "failed", "closed", "unknown"] as const;
+export type SetupStatus = (typeof SETUP_STATUSES)[number];
 
 export type PaymentLinkResult =
   | { ok: true; link: PaymentLink }
@@ -88,6 +100,8 @@ function normalize(id: string, raw: Record<string, unknown>): PaymentLink {
     invoice_url: safeRedirectUrl(str(raw.invoice_url) ?? str(raw.invoiceUrl)),
     environment: str(raw.environment) === "live" ? "live" : "test",
     expired: raw.expired === true || str(raw.status) === "expired",
+    kind: str(raw.kind) === "setup" ? "setup" : "payment",
+    setupStatus: SETUP_STATUSES.find((s) => s === str(raw.setupStatus)),
   };
 }
 

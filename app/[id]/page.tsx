@@ -26,7 +26,30 @@ export default async function Page({ params }: PageProps<"/[id]">) {
    * here; 404 would be wrong, so the status stays 200 and the page says it.
    */
   if (result.link.expired) {
-    return <LinkUnavailable message="Betalingslenken er utløpt" />;
+    return result.link.kind === "setup" ? (
+      <LinkUnavailable
+        message="Lenken for kortregistrering er utløpt"
+        body="Kontakt avsender for å få en ny lenke."
+      />
+    ) : (
+      <LinkUnavailable message="Betalingslenken er utløpt" />
+    );
+  }
+
+  /**
+   * A card registration that has ended. The API refuses a second session
+   * with 409 anyway; this says why before the member types a card number.
+   */
+  const { kind, setupStatus } = result.link;
+  if (kind === "setup" && setupStatus && setupStatus !== "pending") {
+    return setupStatus === "completed" ? (
+      <LinkUnavailable message="Kortet er allerede lagret" body="Du kan lukke denne siden." />
+    ) : (
+      <LinkUnavailable
+        message="Denne kortregistreringen er ikke lenger åpen"
+        body="Kontakt avsender for å få en ny lenke."
+      />
+    );
   }
 
   /**
