@@ -56,7 +56,54 @@ export type PaymentLink = {
    * Absent, the page says what it always said about the amount.
    */
   cardCheck?: CardCheck;
+  /**
+   * The buyer form (API `buyer/`, 10 December 2026). Absent unless the API
+   * switched it on for this link's tenant, and then the page renders exactly
+   * as before.
+   */
+  buyerForm?: BuyerForm;
 };
+
+export type BuyerAddress = {
+  line1?: string;
+  line2?: string;
+  postalCode?: string;
+  city?: string;
+  country?: string;
+};
+
+export type BuyerForm = {
+  mode: "ask" | "prefill" | "hidden";
+  submitted: boolean;
+  prefill?: { name?: string; orgNr?: string; address?: BuyerAddress; emailMasked?: string };
+};
+
+/** What the page sends with the session. The API checks every field again. */
+export type BuyerSubmission = {
+  name: string;
+  email?: string;
+  orgNr?: string;
+  address?: BuyerAddress;
+};
+
+const BUYER_MODES = ["ask", "prefill", "hidden"] as const;
+
+function normalizeBuyerForm(raw: unknown): BuyerForm | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const mode = BUYER_MODES.find((m) => m === r.mode);
+  if (!mode) return undefined;
+  const p = r.prefill && typeof r.prefill === "object" ? (r.prefill as Record<string, unknown>) : null;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  const address = p?.address && typeof p.address === "object" ? (p.address as BuyerAddress) : undefined;
+  return {
+    mode,
+    submitted: r.submitted === true,
+    ...(p
+      ? { prefill: { name: str(p.name), orgNr: str(p.orgNr), address, emailMasked: str(p.emailMasked) } }
+      : {}),
+  };
+}
 
 const SETUP_STATUSES = ["pending", "completed", "expired", "failed", "closed", "unknown"] as const;
 export type SetupStatus = (typeof SETUP_STATUSES)[number];
@@ -115,6 +162,9 @@ function normalize(id: string, raw: Record<string, unknown>): PaymentLink {
     // that is not on it disappears without a word. Only read on a setup link.
     cardCheck:
       str(raw.kind) === "setup" ? CARD_CHECKS.find((c) => c === str(raw.cardCheck)) : undefined,
+    // Named here like every other field: a field not on this list is dropped
+    // without a word (the brandColor lesson, HANDOFF §42.1).
+    buyerForm: normalizeBuyerForm(raw.buyerForm),
   };
 }
 
@@ -158,4 +208,20 @@ export function formatAmount(minorUnits: number, currency: string): string {
     currency,
     minimumFractionDigits: 2,
   }).format(minorUnits / 100);
+}
+
+/**
+ * Norwegian organisation number check (mod 11), the same rule the API applies
+ * before it asks the register. Here only so the buyer hears about a typo
+ * before a round trip; the API decides.
+ */
+export function isValidOrgNr(value: string): boolean {
+  const digits = value.replace(/\D/g, "");
+  if (digits.length !== 9) return false;
+  const weights = [3, 2, 7, 6, 5, 4, 3, 2];
+  const sum = weights.reduce((n, w, i) => n + w * Number(digits[i]), 0);
+  const remainder = sum % 11;
+  if (remainder === 1) return false;
+  const check = remainder === 0 ? 0 : 11 - remainder;
+  return check === Number(digits[8]);
 }
