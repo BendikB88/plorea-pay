@@ -809,3 +809,136 @@ body {
   cursor: pointer;
   font-family: inherit;
 }
+
+/* Kundeportalen, fase 1: to kort under hverandre. */
+.portal {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.portal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.portal-sub {
+  margin: 2px 0 0;
+  font-size: 0.875rem;
+  color: var(--ink-muted);
+}
+
+.portal-card {
+  display: block;
+  max-width: none;
+}
+
+.portal-section {
+  padding: 28px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.portal-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.portal-subtitle {
+  margin: 8px 0 0;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.portal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.portal-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9375rem;
+}
+
+.portal-row:last-child {
+  border-bottom: none;
+}
+
+.portal-muted {
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+}
+
+.portal-small {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.portal-badge {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--greige);
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+
+.portal-action {
+  align-self: flex-start;
+  cursor: pointer;
+}
+
+.portal-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.portal-link {
+  color: var(--violet);
+  margin-left: 8px;
+}
+
+.portal-notice {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 0.9375rem;
+}
+
+.portal-notice-warn {
+  border-color: var(--violet-soft);
+}
+
+.portal-error {
+  margin: 0;
+  color: #b42318;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 640px) {
+  .portal-section {
+    padding: 22px 20px;
+  }
+}
