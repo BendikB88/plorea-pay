@@ -71,6 +71,19 @@ export async function POST(
 
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
+  /**
+   * Kjøperens egne opplysninger fra skjemaet (API `buyer/`), når siden har et.
+   * Sendes videre urørt: API-et er det som sjekker dem, og det leser feltet
+   * bare for en lenke der skjemaet er på. Ingen kropp er det samme som før.
+   */
+  let customer: unknown = undefined;
+  try {
+    const text = await request.text();
+    if (text) customer = (JSON.parse(text) as { customer?: unknown })?.customer;
+  } catch {
+    return Response.json({ error: "Kunne ikke lese opplysningene" }, { status: 400 });
+  }
+
   // Engangsbetaling: beløp, referanse, splits og merchant hentes fra link-recorden
   // på serversiden, så vi sender kun lenke-id og hvor kunden skal tilbake.
   let setupResponse: Response;
@@ -81,6 +94,7 @@ export async function POST(
       body: JSON.stringify({
         paymentLinkId: id,
         returnUrl: `${resolveOrigin(request)}/${id}`,
+        ...(customer !== undefined ? { customer } : {}),
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(PLOREA_TIMEOUT_MS),
@@ -96,7 +110,24 @@ export async function POST(
   if (!setupResponse.ok) {
     const { status } = setupResponse;
     const body = await setupResponse.text().catch(() => "");
-    console.error(`Sesjonsoppretting for lenke ${id} feilet (${status})`, body.slice(0, 500));
+    // Bare statusen i loggen når kjøperen sendte opplysninger: et 400-svar på
+    // dem navngir feltene, og verdiene skal ikke ligge i en logg.
+    console.error(
+      `Sesjonsoppretting for lenke ${id} feilet (${status})`,
+      customer !== undefined ? "(kjøperopplysninger sendt, svaret logges ikke)" : body.slice(0, 500)
+    );
+
+    // Et 400 på kjøperens opplysninger går tilbake til skjemaet med feltene.
+    if (status === 400 && customer !== undefined) {
+      let fields: string[] = [];
+      try {
+        const parsed = JSON.parse(body) as { fields?: unknown };
+        if (Array.isArray(parsed.fields)) fields = parsed.fields.filter((f): f is string => typeof f === "string");
+      } catch {
+        // Ingen felter å vise; skjemaet viser den generelle meldingen.
+      }
+      return Response.json({ error: "Opplysningene kunne ikke brukes", fields }, { status: 400 });
+    }
 
     // 404/409 sendes videre så klienten ser hva som skjedde; alt annet er en feil hos Plorea.
     return Response.json(

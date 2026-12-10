@@ -713,3 +713,99 @@ body {
     align-items: flex-start;
   }
 }
+
+/**
+ * Kjøperskjemaet (API `buyer/`, 10. desember 2026). Står i kassen før
+ * kortfeltet, og bruker de samme kontrollene og avstandene som resten av
+ * siden, så det leses som en del av betalingen og ikke som et eget steg.
+ */
+.buyer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.buyer-title {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.buyer-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9375rem;
+}
+
+.buyer-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  font-size: 0.8125rem;
+  color: var(--muted, #57534e);
+}
+
+.buyer-field input {
+  padding: 10px 12px;
+  border: 1px solid var(--line, #d6d3d1);
+  border-radius: var(--radius-control, 8px);
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--ink, #1c1917);
+  background: #fff;
+}
+
+.buyer-field input:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
+.buyer-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.buyer-postal {
+  flex: 0 0 7.5rem;
+}
+
+.buyer-lookup {
+  flex: 0 0 auto;
+}
+
+.buyer-address {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.buyer-address legend {
+  margin-bottom: 6px;
+  font-size: 0.8125rem;
+  color: var(--muted, #57534e);
+}
+
+.buyer-note {
+  margin: -6px 0 0;
+  font-size: 0.8125rem;
+  color: var(--muted, #57534e);
+}
+
+.buyer-errors {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.875rem;
+  color: #b91c1c;
+}
+
+.buyer-submit {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}

@@ -2,13 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import "@adyen/adyen-web/styles/adyen.css";
-import { formatAmount, type PaymentLink } from "@/app/lib/paymentLink";
+import { formatAmount, type BuyerSubmission, type PaymentLink } from "@/app/lib/paymentLink";
+import BuyerFields from "@/app/components/BuyerFields";
 
 // Juster til de faktiske Done-sidene når de er på plass.
 const TERMS_URL = "https://done.no/vilkar";
 const PRIVACY_URL = "https://done.no/personvern";
 
 type Status =
+  | { kind: "form" }
   | { kind: "loading" }
   | { kind: "ready" }
   | { kind: "verifying" }
@@ -110,8 +112,26 @@ function stripRedirectParams() {
 export default function PaymentPage({ link }: { link: PaymentLink }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const redirectHandledRef = useRef(false);
-  const [status, setStatus] = useState<Status>({ kind: "loading" });
+  /**
+   * Kjøperskjemaet (API `buyer/`). Vises før kortfeltet når API-et har slått
+   * det på for lenken, i modus ask eller prefill, og kjøperen ikke har svart
+   * før. Sesjonen startes først når skjemaet er sendt, fordi opplysningene
+   * følger med sesjonen. Uten `buyerForm` er siden som før.
+   */
+  const form = link.buyerForm;
+  const wantsBuyer =
+    !!form &&
+    form.mode !== "hidden" &&
+    !form.submitted &&
+    (link.kind !== "setup" || link.setupStatus === undefined || link.setupStatus === "pending");
+  const [buyer, setBuyer] = useState<BuyerSubmission | null>(null);
+  const [buyerErrors, setBuyerErrors] = useState<string[]>([]);
+  const buyerReady = !wantsBuyer || buyer !== null;
+  // The form is the first thing the buyer sees when there is one, also in the
+  // server-rendered page, so there is no "loading" flash before it.
+  const [status, setStatus] = useState<Status>(wantsBuyer ? { kind: "form" } : { kind: "loading" });
   const text: Text = link.kind === "setup" ? TEXT.setup : TEXT.payment;
+
 
   useEffect(() => {
     let cancelled = false;
@@ -184,7 +204,22 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
 
     async function setup() {
       try {
-        const response = await fetch(`/api/session/${link.id}`, { method: "POST" });
+        const response = await fetch(`/api/session/${link.id}`, {
+          method: "POST",
+          ...(buyer
+            ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ customer: buyer }) }
+            : {}),
+        });
+        // API-et godtok ikke opplysningene: tilbake til skjemaet, med feltene.
+        if (response.status === 400 && buyer) {
+          const answer = (await response.json().catch(() => ({}))) as { fields?: string[] };
+          if (cancelled) return;
+          setBuyerErrors(
+            answer.fields?.length ? answer.fields : ["Opplysningene kunne ikke brukes. Sjekk feltene."]
+          );
+          setBuyer(null);
+          return;
+        }
         if (!response.ok) {
           throw new Error(`Sesjon feilet: ${response.status}`);
         }
@@ -238,6 +273,12 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
       return;
     }
 
+    if (!buyerReady) {
+      setStatus({ kind: "form" });
+      return;
+    }
+
+    setStatus({ kind: "loading" });
     setup();
 
     return () => {
@@ -248,7 +289,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
         // Drop-in var allerede fjernet.
       }
     };
-  }, [link.id, link.amount, link.currency, text]);
+  }, [link.id, link.amount, link.currency, text, buyerReady, buyer]);
 
   // La success-meldingen stå litt før vi sender kunden tilbake til avsender.
   useEffect(() => {
@@ -324,6 +365,19 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
         </section>
 
         <section className="pay-checkout">
+          {status.kind === "form" && form ? (
+            <BuyerFields
+              linkId={link.id}
+              form={form}
+              isSetup={link.kind === "setup"}
+              serverErrors={buyerErrors}
+              onSubmit={(value) => {
+                setBuyerErrors([]);
+                setBuyer(value);
+              }}
+            />
+          ) : null}
+
           {status.kind === "loading" ? (
             <p className="pay-status pay-status-muted">{text.loading}</p>
           ) : null}
@@ -341,7 +395,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
               <p className="pay-result-body">
                 {link.kind === "setup"
                   ? "Takk! Kortet er klart for senere trekk."
-                  : `Takk! Kvittering sendes til deg${link.email ? ` på ${link.email}` : ""}.`}
+                  : `Takk! Kvittering sendes til deg${(buyer?.email ?? link.email) ? ` på ${buyer?.email ?? link.email}` : ""}.`}
                 {link.returnUrl ? " Du sendes tilbake om et øyeblikk …" : ""}
               </p>
             </div>
