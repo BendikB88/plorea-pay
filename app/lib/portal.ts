@@ -1,0 +1,158 @@
+/**
+ * Kundeportalen: pay.donepay.ai/portal/{token}
+ *
+ * Fase 1 er kort og kvitteringer (PLAN-kundeportal-donepay-20261208, punkt
+ * 1–3 og 6). Tokenet i URL-en er hele tilgangen, som på kvitteringen, og
+ * API-et svarer samme 404 for en lenke som er utløpt, erstattet, aldri laget
+ * eller feilskrevet — en kunde skal ikke kunne lese av svaret hvilken. Siden
+ * kan derfor bare skille «virker ikke» fra «kunne ikke spørre».
+ *
+ * Det ene den kan vite selv er utløpet: svaret sier `expiresAt`, og en side
+ * som står åpen forbi det sier fra i stedet for å la kunden trykke på en
+ * knapp som svarer 404.
+ */
+import { PAYMENTS_API_BASE, PLOREA_TIMEOUT_MS, isTimeoutError } from "./paymentLink";
+
+export type PortalCard = {
+  paymentMethodId: string;
+  brand: string | null;
+  last4: string | null;
+  expiryMonth: string | null;
+  expiryYear: string | null;
+  isDefault: boolean;
+  addedAt: string | null;
+  /** A live subscription is charged on this card. */
+  inUse: boolean;
+};
+
+export type PortalSubscription = {
+  subscriptionId: string;
+  title: string | null;
+  status: string | null;
+  amount: number;
+  currency: string;
+  interval: string | null;
+  quantity: number | null;
+  nextChargeAt: string | null;
+  startedAt: string | null;
+  cancelledAt: string | null;
+  card: { brand: string | null; last4: string | null } | null;
+};
+
+export type PortalDocument = {
+  documentType: string;
+  documentNumber: string | null;
+  date: string | null;
+  amount: number;
+  currency: string;
+  url: string | null;
+};
+
+export type Portal = {
+  expiresAt: string;
+  returnUrl: string | null;
+  seller: { name: string | null; orgNr: string | null };
+  subscriptions: PortalSubscription[];
+  documents: PortalDocument[];
+  cards: PortalCard[];
+};
+
+export type PortalResult =
+  | { ok: true; portal: Portal }
+  | { ok: false; reason: "not-found" | "timeout" | "error" };
+
+/** Samme form som API-ets `looksLikePortalToken`: alt annet spørres ikke om. */
+export function looksLikePortalToken(value: string): boolean {
+  return /^prtl_[A-Za-z0-9_-]{40,50}$/.test(value);
+}
+
+export async function fetchPortal(token: string): Promise<PortalResult> {
+  if (!looksLikePortalToken(token)) return { ok: false, reason: "not-found" };
+  let response: Response;
+  try {
+    response = await fetch(`${PAYMENTS_API_BASE}/portal/${encodeURIComponent(token)}`, {
+      // Aldri cache: et kort som nettopp er byttet skal synes ved neste visning.
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(PLOREA_TIMEOUT_MS),
+    });
+  } catch (err) {
+    return { ok: false, reason: isTimeoutError(err) ? "timeout" : "error" };
+  }
+  if (response.status === 404) return { ok: false, reason: "not-found" };
+  if (!response.ok) return { ok: false, reason: "error" };
+  try {
+    const body = (await response.json()) as Partial<Portal>;
+    return {
+      ok: true,
+      portal: {
+        expiresAt: String(body.expiresAt ?? ""),
+        returnUrl: typeof body.returnUrl === "string" ? body.returnUrl : null,
+        seller: { name: body.seller?.name ?? null, orgNr: body.seller?.orgNr ?? null },
+        subscriptions: Array.isArray(body.subscriptions) ? body.subscriptions : [],
+        documents: Array.isArray(body.documents) ? body.documents : [],
+        cards: Array.isArray(body.cards) ? body.cards : [],
+      },
+    };
+  } catch (err) {
+    return { ok: false, reason: isTimeoutError(err) ? "timeout" : "error" };
+  }
+}
+
+const INTERVALS: Record<string, string> = {
+  day: "dag",
+  week: "uke",
+  month: "måned",
+  quarter: "kvartal",
+  year: "år",
+};
+
+/** «per måned», eller ingenting for et intervall vi ikke kjenner. */
+export function intervalLabel(interval: string | null): string {
+  const word = interval ? INTERVALS[interval] : undefined;
+  return word ? `per ${word}` : "";
+}
+
+/** «Visa •••• 4242», eller «Kort» når vi ikke vet mer. */
+export function cardText(card: { brand: string | null; last4: string | null } | null): string {
+  if (!card) return "Kort";
+  const brand = card.brand ? brandName(card.brand) : "Kort";
+  return card.last4 ? `${brand} •••• ${card.last4}` : brand;
+}
+
+function brandName(brand: string): string {
+  const b = brand.toLowerCase();
+  if (b.startsWith("visa")) return "Visa";
+  if (b.startsWith("mc") || b.includes("mastercard")) return "Mastercard";
+  if (b.startsWith("amex")) return "American Express";
+  return brand;
+}
+
+export function formatPortalDate(iso: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("nb-NO", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Europe/Oslo",
+  }).format(date);
+}
+
+/** Statusene kunden ser, på norsk. Et ukjent ord vises ikke i det hele tatt. */
+export function statusLabel(status: string | null): string | null {
+  switch (status) {
+    case "active":
+    case "trialing":
+      return null;
+    case "paused":
+      return "Satt på pause";
+    case "past_due":
+      return "Betalingen feilet";
+    case "cancelled":
+      return "Avsluttet";
+    default:
+      return null;
+  }
+}
