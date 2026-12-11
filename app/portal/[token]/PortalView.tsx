@@ -6,16 +6,21 @@ import {
   cardText,
   formatPortalDate,
   intervalLabel,
+  isCancelled,
+  isEnding,
   statusLabel,
   type Portal,
+  type PortalSubscription,
 } from "@/app/lib/portal";
+import PortalDetails from "./PortalDetails";
 
 const TERMS_URL = "https://done.no/vilkar";
 const PRIVACY_URL = "https://done.no/personvern";
 
 /**
- * To kort, som planen sier for fase 1: betalingskortet (med abonnementene det
- * trekkes for) og kvitteringene.
+ * Betalingskortet (med abonnementene det trekkes for), firmaopplysningene og
+ * kvitteringene. Si opp og firmaopplysninger vises bare når API-et sier at
+ * tenanten har dem (`cancelEnabled`, `customerEditable`).
  *
  * Kortbyttet går til vår egen kortside og tilbake hit. Abonnementene flyttes
  * først når det nye kortet er bekreftet, så siden sier «på vei» og ikke
@@ -34,6 +39,62 @@ export default function PortalView({
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The subscriptions as the page knows them now: a cancel or an undo updates
+  // the one row from the API's answer, without a reload.
+  const [subs, setSubs] = useState<PortalSubscription[]>(portal.subscriptions);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [rowBusy, setRowBusy] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<{ id: string; text: string } | null>(null);
+
+  /**
+   * Si opp og angre. Ingen av dem gjør noe på siden før API-et har svart: en
+   * knapp som sa «sagt opp» før svaret kom, ville løyet den gangen det feilet.
+   */
+  async function subscriptionAction(s: PortalSubscription, action: "cancel" | "resume") {
+    setRowBusy(s.subscriptionId);
+    setRowError(null);
+    try {
+      const res = await fetch(
+        `/api/portal/${encodeURIComponent(token)}/subscriptions/${encodeURIComponent(s.subscriptionId)}/${action}`,
+        { method: "POST" }
+      );
+      const body = (await res.json().catch(() => null)) as
+        | { status?: string; accessEndsAt?: string; cancelledAt?: string; nextChargeAt?: string }
+        | null;
+      if (res.status === 404) {
+        setExpired(true);
+        return;
+      }
+      if (!res.ok || !body) {
+        setRowError({
+          id: s.subscriptionId,
+          text:
+            res.status === 409
+              ? action === "cancel"
+                ? "Abonnementet kan ikke sies opp her akkurat nå. Last siden på nytt, eller ta kontakt med selgeren."
+                : "Oppsigelsen kan ikke angres her. Ta kontakt med selgeren."
+              : "Kunne ikke lagre akkurat nå. Prøv igjen om litt.",
+        });
+        return;
+      }
+      setSubs((all) =>
+        all.map((x) =>
+          x.subscriptionId !== s.subscriptionId
+            ? x
+            : action === "cancel"
+              ? { ...x, status: "canceled", accessEndsAt: body.accessEndsAt ?? null, cancelledAt: body.cancelledAt ?? null,
+                  nextChargeAt: null, cancelledInPortal: true, cancelable: false, resumable: true }
+              : { ...x, status: body.status ?? "active", nextChargeAt: body.nextChargeAt ?? null, accessEndsAt: null,
+                  cancelledAt: null, cancelledInPortal: false, cancelable: true, resumable: false }
+        )
+      );
+      setConfirming(null);
+    } catch {
+      setRowError({ id: s.subscriptionId, text: "Kunne ikke lagre akkurat nå. Prøv igjen om litt." });
+    } finally {
+      setRowBusy(null);
+    }
+  }
 
   // Utløpet er det ene siden vet selv: står den åpen forbi det, sier den fra i
   // stedet for å la en knapp svare 404.
@@ -71,8 +132,11 @@ export default function PortalView({
   }
 
   const seller = portal.seller.name;
-  const live = portal.subscriptions.filter((s) => s.status !== "cancelled");
-  const ended = portal.subscriptions.filter((s) => s.status === "cancelled");
+  // Running, or cancelled but paid for until a date still ahead: both are on
+  // the list. The rest has ended.
+  const live = subs.filter((s) => !isCancelled(s.status) || isEnding(s));
+  const ended = subs.filter((s) => isCancelled(s.status) && !isEnding(s));
+  const editable = portal.customerEditable ? subs.filter((s) => !isCancelled(s.status)) : [];
   const receipts = portal.documents.filter((d) => d.documentType === "receipt" && d.url);
 
   return (
@@ -133,18 +197,62 @@ export default function PortalView({
                 <h3 className="portal-subtitle">Abonnementer</h3>
                 <ul className="portal-list">
                   {live.map((s) => (
-                    <li key={s.subscriptionId} className="portal-row">
-                      <span>
-                        {s.title ?? "Abonnement"}
-                        {statusLabel(s.status) ? (
-                          <span className="portal-badge">{statusLabel(s.status)}</span>
-                        ) : null}
-                      </span>
-                      <span className="portal-muted">
-                        {formatAmount(s.amount, s.currency)} {intervalLabel(s.interval)}
-                        {s.card ? ` · ${cardText(s.card)}` : ""}
-                        {s.nextChargeAt ? ` · Neste trekk ${formatPortalDate(s.nextChargeAt)}` : ""}
-                      </span>
+                    <li key={s.subscriptionId}>
+                      <div className="portal-row">
+                        <span>
+                          {s.title ?? "Abonnement"}
+                          {isEnding(s) ? (
+                            <span className="portal-badge">Avsluttes {formatPortalDate(s.accessEndsAt ?? null)}</span>
+                          ) : statusLabel(s.status) ? (
+                            <span className="portal-badge">{statusLabel(s.status)}</span>
+                          ) : null}
+                        </span>
+                        <span className="portal-muted">
+                          {formatAmount(s.amount, s.currency)} {intervalLabel(s.interval)}
+                          {s.card ? ` · ${cardText(s.card)}` : ""}
+                          {s.nextChargeAt ? ` · Neste trekk ${formatPortalDate(s.nextChargeAt)}` : ""}
+                          {portal.cancelEnabled && s.cancelable && confirming !== s.subscriptionId ? (
+                            <>
+                              {" · "}
+                              <button type="button" className="portal-link-button" disabled={expired || rowBusy !== null}
+                                onClick={() => { setConfirming(s.subscriptionId); setRowError(null); }}>
+                                Si opp
+                              </button>
+                            </>
+                          ) : null}
+                          {portal.cancelEnabled && s.resumable ? (
+                            <>
+                              {" · "}
+                              <button type="button" className="portal-link-button" disabled={expired || rowBusy !== null}
+                                onClick={() => subscriptionAction(s, "resume")}>
+                                {rowBusy === s.subscriptionId ? "Angrer …" : "Angre oppsigelsen"}
+                              </button>
+                            </>
+                          ) : null}
+                        </span>
+                      </div>
+                      {confirming === s.subscriptionId ? (
+                        <div className="portal-confirm" role="group" aria-label="Bekreft oppsigelse">
+                          <p className="portal-small">
+                            Abonnementet avsluttes når perioden du har betalt for er ute
+                            {s.nextChargeAt ? ` (${formatPortalDate(s.nextChargeAt)})` : ""}. Du trekkes ikke mer,
+                            og du får ikke penger tilbake for perioden du er i. Du kan angre fram til da.
+                          </p>
+                          <span className="portal-inline">
+                            <button type="button" className="pay-button" disabled={expired || rowBusy !== null}
+                              onClick={() => subscriptionAction(s, "cancel")}>
+                              {rowBusy === s.subscriptionId ? "Sier opp …" : "Ja, si opp"}
+                            </button>
+                            <button type="button" className="pay-button-secondary" disabled={rowBusy !== null}
+                              onClick={() => setConfirming(null)}>
+                              Avbryt
+                            </button>
+                          </span>
+                        </div>
+                      ) : null}
+                      {rowError?.id === s.subscriptionId ? (
+                        <p className="portal-error" role="alert">{rowError.text}</p>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -169,6 +277,28 @@ export default function PortalView({
             ) : null}
           </div>
         </section>
+
+        {editable.length ? (
+          <section className="pay-card portal-card" aria-labelledby="portal-details">
+            <div className="portal-section">
+              <h2 id="portal-details" className="portal-title">Firmaopplysninger</h2>
+              <p className="portal-muted portal-small">Navnet og adressen kvitteringene skrives ut til.</p>
+              <ul className="portal-list">
+                {editable.map((s) => (
+                  <PortalDetails
+                    key={s.subscriptionId}
+                    token={token}
+                    subscriptionId={s.subscriptionId}
+                    title={s.title ?? "Abonnement"}
+                    initial={s.customer ?? null}
+                    disabled={expired}
+                    onExpired={() => setExpired(true)}
+                  />
+                ))}
+              </ul>
+            </div>
+          </section>
+        ) : null}
 
         <section className="pay-card portal-card" aria-labelledby="portal-receipts">
           <div className="portal-section">

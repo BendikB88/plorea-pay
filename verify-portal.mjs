@@ -15,6 +15,15 @@
  *   4. the API failing     -> not a 404: the link may well be alive
  *   5. card change         -> our card page only, back here with ?kort=nytt
  *   6. the token never in the server log
+ *
+ * Phase 2 (cancel at the end of the period, undo, company details):
+ *   7. with the tenant's switches: «Si opp» only where the API says
+ *      cancelable, «Avsluttes …» and «Angre» on one cancelled here, an ended
+ *      one (spelled `canceled`, as the API writes it) not among the running,
+ *      the details card with the e-mail masked; without them, none of it
+ *   8. the proxies: cancel, resume and customer pass on the API's answer,
+ *      the wrong verb or a strange id is 404 without a call, a 500 is a 502
+ *      that says nothing of ours, and the registry checks the nine digits
  */
 import { spawn } from "node:child_process";
 import http from "node:http";
@@ -27,7 +36,10 @@ for (const port of [PORT_API, PORT_APP]) {
     const probe = http.createServer();
     probe.once("error", () => resolve(true));
     probe.once("listening", () => probe.close(() => resolve(false)));
-    probe.listen(port, "127.0.0.1");
+    // 0.0.0.0, where next start listens: on Windows a probe on 127.0.0.1
+    // succeeds beside a server on 0.0.0.0, and the run then talks to the
+    // server a previous run left behind.
+    probe.listen(port, "0.0.0.0");
   });
   if (taken) {
     console.error(`AVBRYTER: port ${port} er i bruk av en tidligere kjøring.`);
@@ -42,6 +54,7 @@ const BROKEN = tok("c");   // the API answers 500
 const NOCHANGE = tok("d"); // card change answers 409
 const ODDURL = tok("e");   // card change answers with a URL that is not our card page
 const RCPT = "rcpt_AbCdEfGhIjKlMnOpQrStUv";
+const P2 = tok("f");       // the January parts switched on
 
 const portal = {
   expiresAt: new Date(Date.now() + 3600_000).toISOString(),
@@ -63,6 +76,20 @@ const portal = {
   ]
 };
 
+const portal2 = {
+  ...portal,
+  cancelEnabled: true,
+  customerEditable: true,
+  subscriptions: [
+    { subscriptionId: "sub_run", title: "Medlemskap Gull", status: "active", amount: 49900, currency: "NOK", interval: "month", nextChargeAt: "2027-01-01T06:00:00Z", card: { brand: "visa", last4: "4242" }, cancelable: true, resumable: false,
+      customer: { name: "Fjordglott Trevare AS", orgNr: "923609016", address: { line1: "Storgata 1", postalCode: "0155", city: "Oslo" }, emailMasked: "k•••@example.test" } },
+    { subscriptionId: "sub_owe", title: "PT-pakke", status: "past_due", amount: 120000, currency: "NOK", interval: "month", nextChargeAt: null, card: null, cancelable: false, resumable: false, customer: null },
+    { subscriptionId: "sub_end", title: "Yoga", status: "canceled", amount: 29900, currency: "NOK", interval: "month", nextChargeAt: null, card: null,
+      accessEndsAt: new Date(Date.now() + 10 * 86400_000).toISOString(), cancelledInPortal: true, cancelable: false, resumable: true },
+    { subscriptionId: "sub_gone", title: "Vinterkort", status: "canceled", amount: 9900, currency: "NOK", interval: "month", accessEndsAt: "2026-01-01T00:00:00Z", cancelable: false, resumable: false }
+  ]
+};
+const forwarded = [];
 const apiCalls = [];
 const cardSetupBodies = [];
 const api = http.createServer((req, res) => {
@@ -72,6 +99,21 @@ const api = http.createServer((req, res) => {
     const url = req.url || "";
     apiCalls.push(`${req.method} ${url}`);
     const send = (status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+    const sm = url.match(/^\/portal\/([^/]+)\/subscriptions\/([^/]+)\/(cancel|resume|customer)$/);
+    if (sm) {
+      forwarded.push({ method: req.method, id: decodeURIComponent(sm[2]), action: sm[3], body: raw });
+      if (decodeURIComponent(sm[1]) !== P2) return send(404, { error: "Not found" });
+      if (sm[2] === "sub_owe") return send(409, { error: "A payment on this subscription is outstanding." });
+      if (sm[2] === "sub_boom") return send(500, { error: "DynamoDB said ValidationException on table plorea-subscriptions" });
+      if (sm[3] === "cancel") return send(200, { subscriptionId: sm[2], status: "canceled", accessEndsAt: "2027-01-01T06:00:00Z", cancelledInPortal: true });
+      if (sm[3] === "resume") return send(200, { subscriptionId: sm[2], status: "active", nextChargeAt: "2027-01-01T06:00:00Z" });
+      return send(400, { error: "The details are not valid", fields: ["customer.name is required"] });
+    }
+    const rm = url.match(/^\/portal\/([^/]+)\/registry\/(\d+)$/);
+    if (rm) {
+      forwarded.push({ method: req.method, action: "registry", orgNr: rm[2] });
+      return send(200, { status: "found", orgNr: rm[2], name: "FJORDGLOTT TREVARE AS", address: null, careOf: true });
+    }
     const m = url.match(/^\/portal\/([^/]+)(\/card-setup)?$/);
     if (!m) return send(404, { error: "Not found" });
     const token = decodeURIComponent(m[1]);
@@ -84,14 +126,18 @@ const api = http.createServer((req, res) => {
     }
     if (token === BROKEN) return send(500, { error: "boom" });
     if ([LIVE, NOCHANGE, ODDURL].includes(token)) return send(200, portal);
+    if (token === P2) return send(200, portal2);
     return send(404, { error: "Not found" });
   });
 });
 await new Promise(r => api.listen(PORT_API, "127.0.0.1", r));
 
-const app = spawn(process.platform === "win32" ? "npx.cmd" : "npx", ["next", "start", "-p", String(PORT_APP)], {
+// Next started straight from node, without npx or a shell, so the process
+// we hold is the server: through npx.cmd, kill and taskkill /T both missed it
+// on Windows and every run left one listening on PORT_APP.
+const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT_APP)], {
   env: { ...process.env, PLOREA_API_BASE: `http://127.0.0.1:${PORT_API}` },
-  stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32"
+  stdio: ["ignore", "pipe", "pipe"]
 });
 let log = "";
 app.stdout.on("data", d => { log += d; });
@@ -105,8 +151,8 @@ const get = async path => {
   const res = await fetch(`http://127.0.0.1:${PORT_APP}${path}`, { cache: "no-store" });
   return { status: res.status, html: (await res.text()).replace(/<!-- -->/g, "") };
 };
-const post = async path => {
-  const res = await fetch(`http://127.0.0.1:${PORT_APP}${path}`, { method: "POST" });
+const post = async (path, method = "POST", body = undefined) => {
+  const res = await fetch(`http://127.0.0.1:${PORT_APP}${path}`, { method, ...(body ? { body, headers: { "content-type": "application/json" } } : {}) });
   return { status: res.status, body: await res.json().catch(() => ({})) };
 };
 
@@ -156,11 +202,44 @@ try {
   const c5 = await post("/api/portal/ikke-et-token/card-change");
   check("feilformet: 404 uten kall", c5.status === 404 && apiCalls.length === before5);
 
+  console.log("\n7. si opp og firmaopplysninger");
+  check("uten bryterne: ingen Si opp, ingen Firmaopplysninger", !live.html.includes("Si opp") && !live.html.includes("Firmaopplysninger"));
+  const p2 = await get(`/portal/${P2}`);
+  check("Si opp én gang: bare det aktive, ikke det med utestående betaling", (p2.html.match(/>Si opp</g) ?? []).length === 1);
+  check("sagt opp her: «Avsluttes» og «Angre oppsigelsen»", p2.html.includes("Avsluttes ") && p2.html.includes("Angre oppsigelsen"));
+  check("et avsluttet abonnement skrevet canceled står blant de avsluttede", p2.html.includes("Avsluttede abonnementer: Vinterkort") && !/Vinterkort<!-- -->|>Vinterkort</.test(p2.html.split("Avsluttede abonnementer")[0]));
+  check("firmaopplysninger: navn, org.nr. og maskert e-post", p2.html.includes("Firmaopplysninger") && p2.html.includes("Org.nr. 923609016") && p2.html.includes("k•••@example.test"));
+  check("bekreftelsestrinnet står ikke på siden før noen trykker", !p2.html.includes("Ja, si opp"));
+
+  console.log("\n8. mellomleddene");
+  const k1 = await post(`/api/portal/${P2}/subscriptions/sub_run/cancel`);
+  check("si opp: API-ets svar videre", k1.status === 200 && k1.body.accessEndsAt === "2027-01-01T06:00:00Z" && forwarded.at(-1)?.method === "POST");
+  const k2 = await post(`/api/portal/${P2}/subscriptions/sub_owe/cancel`);
+  check("409 videre", k2.status === 409);
+  const k3 = await post(`/api/portal/${P2}/subscriptions/sub_end/resume`);
+  check("angre: API-ets svar videre", k3.status === 200 && k3.body.status === "active");
+  const k4 = await post(`/api/portal/${P2}/subscriptions/sub_run/customer`, "PATCH", JSON.stringify({ customer: { name: "" } }));
+  check("firmaopplysninger: kroppen og 400 med feltene videre", k4.status === 400 && k4.body.fields?.[0] === "customer.name is required"
+    && forwarded.at(-1)?.method === "PATCH" && forwarded.at(-1)?.body.includes('"name":""'));
+  const calls = forwarded.length;
+  const k5 = await post(`/api/portal/${P2}/subscriptions/sub_run/customer`);
+  const k6 = await post(`/api/portal/${P2}/subscriptions/sub_run/cancel`, "PATCH", "{}");
+  const k7 = await post(`/api/portal/${P2}/subscriptions/sub_run/delete`);
+  const k8 = await post(`/api/portal/${P2}/subscriptions/sub%2F..%2Fx/cancel`);
+  const k9 = await post(`/api/portal/ikke-et-token/subscriptions/sub_run/cancel`);
+  check("feil verb, ukjent handling, rar id eller token: 404 uten kall",
+    [k5, k6, k7, k8, k9].every(k => k.status === 404) && forwarded.length === calls);
+  const k10 = await post(`/api/portal/${P2}/subscriptions/sub_boom/cancel`);
+  check("500 blir 502 uten API-ets tekst", k10.status === 502 && !JSON.stringify(k10.body).includes("DynamoDB"));
+  const r1 = await get(`/api/portal/${P2}/registry/12345`);
+  check("registeret: ni sifre før kallet", r1.status === 400 && forwarded.at(-1)?.action !== "registry");
+  const r2 = await fetch(`http://127.0.0.1:${PORT_APP}/api/portal/${P2}/registry/923609016`).then(r => r.json());
+  check("registeret: svaret videre, c/o sagt", r2.status === "found" && r2.careOf === true && forwarded.at(-1)?.orgNr === "923609016");
+
   console.log("\n6. loggen");
-  check("ingen portaltoken i serverloggen", ![LIVE, DEAD, BROKEN, NOCHANGE, ODDURL].some(t => log.includes(t)));
+  check("ingen portaltoken i serverloggen", ![LIVE, DEAD, BROKEN, NOCHANGE, ODDURL, P2].some(t => log.includes(t)));
 } finally {
-  app.kill();
-  if (process.platform === "win32") spawn("taskkill", ["/pid", String(app.pid), "/T", "/F"], { shell: true });
+  await new Promise(r => { app.once("exit", r); app.kill(); setTimeout(r, 5000); });
   api.close();
 }
 

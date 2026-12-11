@@ -37,6 +37,23 @@ export type PortalSubscription = {
   startedAt: string | null;
   cancelledAt: string | null;
   card: { brand: string | null; last4: string | null } | null;
+  /** On a cancelled subscription, the end of the paid period. */
+  accessEndsAt?: string | null;
+  cancelledInPortal?: boolean;
+  /** Only when the portal offers cancelling: the API would accept it now. */
+  cancelable?: boolean;
+  resumable?: boolean;
+  /** Only when the details are editable. The e-mail is masked, the phone never shown. */
+  customer?: PortalCustomer | null;
+};
+
+export type PortalAddress = { line1?: string; postalCode?: string; city?: string; country?: string };
+
+export type PortalCustomer = {
+  name: string | null;
+  orgNr: string | null;
+  address: PortalAddress | null;
+  emailMasked: string | null;
 };
 
 export type PortalDocument = {
@@ -51,6 +68,10 @@ export type PortalDocument = {
 export type Portal = {
   expiresAt: string;
   returnUrl: string | null;
+  /** The tenant lets the customer cancel here (`portalCancelEnabled`). */
+  cancelEnabled: boolean;
+  /** The customer may edit the company details on a subscription. */
+  customerEditable: boolean;
   seller: { name: string | null; orgNr: string | null };
   subscriptions: PortalSubscription[];
   documents: PortalDocument[];
@@ -88,6 +109,8 @@ export async function fetchPortal(token: string): Promise<PortalResult> {
       portal: {
         expiresAt: String(body.expiresAt ?? ""),
         returnUrl: typeof body.returnUrl === "string" ? body.returnUrl : null,
+        cancelEnabled: body.cancelEnabled === true,
+        customerEditable: body.customerEditable === true,
         seller: { name: body.seller?.name ?? null, orgNr: body.seller?.orgNr ?? null },
         subscriptions: Array.isArray(body.subscriptions) ? body.subscriptions : [],
         documents: Array.isArray(body.documents) ? body.documents : [],
@@ -150,9 +173,47 @@ export function statusLabel(status: string | null): string | null {
       return "Satt på pause";
     case "past_due":
       return "Betalingen feilet";
+    case "canceled":
     case "cancelled":
       return "Avsluttet";
     default:
       return null;
   }
+}
+
+/**
+ * Has it ended? The API writes `canceled` (one l); until 11 December 2026 the
+ * page compared with `cancelled` and listed every cancelled subscription as
+ * running, without a label. Both spellings are read.
+ */
+export function isCancelled(status: string | null): boolean {
+  return status === "canceled" || status === "cancelled";
+}
+
+/**
+ * Cancelled, but paid for until a date that has not come: still on the page
+ * with «Avsluttes …», and an undo if the customer did it here.
+ */
+export function isEnding(s: PortalSubscription, now = Date.now()): boolean {
+  if (!isCancelled(s.status) || !s.accessEndsAt) return false;
+  const end = new Date(s.accessEndsAt).getTime();
+  return Number.isFinite(end) && end > now;
+}
+
+/**
+ * The API's field errors for the details form, in Norwegian. Matched on the
+ * field name in the sentence; anything unknown becomes one general line, so a
+ * new rule on the API side is never shown in English.
+ */
+export function detailsFieldErrors(fields: unknown): string[] {
+  if (!Array.isArray(fields)) return ["Sjekk opplysningene og prøv igjen."];
+  const out = new Set<string>();
+  for (const f of fields.map(String)) {
+    if (f.startsWith("customer.name")) out.add("Fyll inn navn.");
+    else if (f.startsWith("customer.orgNr")) out.add("Org.nr. er ikke gyldig. Sjekk de ni sifrene.");
+    else if (f.startsWith("customer.email")) out.add("Fyll inn en gyldig e-postadresse, eller et org.nr.");
+    else if (f.startsWith("customer.address")) out.add("Sjekk adressen.");
+    else out.add("Sjekk opplysningene og prøv igjen.");
+  }
+  return [...out];
 }
