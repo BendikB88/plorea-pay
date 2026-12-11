@@ -45,9 +45,12 @@ const api = http.createServer((req, res) => {
 });
 await new Promise(r => api.listen(PORT_API, "127.0.0.1", r));
 
-const app = spawn(process.platform === "win32" ? "npx.cmd" : "npx", ["next", "start", "-p", String(PORT_APP)], {
+// Next straight from node, without npx or a shell, so the process held is
+// the server: through npx.cmd neither kill nor taskkill /T reached it on
+// Windows, and every run left one listening on PORT_APP.
+const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT_APP)], {
   env: { ...process.env, PLOREA_API_BASE: `http://127.0.0.1:${PORT_API}` },
-  stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32"
+  stdio: ["ignore", "pipe", "pipe"]
 });
 let log = "";
 app.stdout.on("data", d => { log += d; });
@@ -93,8 +96,7 @@ try {
   check("«Å betale» og «Laster betalingsmåter»", pay.html.includes("Å betale") && pay.html.includes("Laster betalingsmåter"));
   check("ingen kortregistreringstekst", !pay.html.includes("Bekreftelsesbeløp") && !pay.html.includes("Kortet lagres"));
 } finally {
-  app.kill();
-  if (process.platform === "win32") spawn("taskkill", ["/pid", String(app.pid), "/T", "/F"], { shell: true });
+  await new Promise(r => { app.once("exit", r); app.kill(); setTimeout(r, 5000); });
   api.close();
 }
 
