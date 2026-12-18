@@ -49,10 +49,19 @@ export type PaymentLink = {
   kind: "payment" | "setup";
   /** Only on a setup link: whether a session may still be opened on it. */
   setupStatus?: SetupStatus;
+  /**
+   * Only on a setup link, and only when the API says so (0 kr card check,
+   * 18 December 2026). "cancel": the amount is reserved and released again,
+   * never charged. "zero": the amount is 0 and nothing is reserved at all.
+   * Absent, the page says what it always said about the amount.
+   */
+  cardCheck?: CardCheck;
 };
 
 const SETUP_STATUSES = ["pending", "completed", "expired", "failed", "closed", "unknown"] as const;
 export type SetupStatus = (typeof SETUP_STATUSES)[number];
+const CARD_CHECKS = ["cancel", "zero"] as const;
+export type CardCheck = (typeof CARD_CHECKS)[number];
 
 export type PaymentLinkResult =
   | { ok: true; link: PaymentLink }
@@ -102,6 +111,10 @@ function normalize(id: string, raw: Record<string, unknown>): PaymentLink {
     expired: raw.expired === true || str(raw.status) === "expired",
     kind: str(raw.kind) === "setup" ? "setup" : "payment",
     setupStatus: SETUP_STATUSES.find((s) => s === str(raw.setupStatus)),
+    // Named here because this function builds the link from a list: a field
+    // that is not on it disappears without a word. Only read on a setup link.
+    cardCheck:
+      str(raw.kind) === "setup" ? CARD_CHECKS.find((c) => c === str(raw.cardCheck)) : undefined,
   };
 }
 
