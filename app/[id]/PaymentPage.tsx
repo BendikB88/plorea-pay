@@ -69,6 +69,35 @@ const TEXT = {
       "Vi fikk ikke bekreftet kortet. Ta kontakt hvis beløpet er trukket fra kontoen din.",
     fallbackName: "Kortregistrering",
   },
+  /**
+   * A card registration where nothing is charged (the API's `cardCheck`):
+   * the amount is 0, or it is reserved and released again. The only sentence
+   * that differs is the one that used to ask whether the amount was taken.
+   */
+  setupNoCharge: {
+    loading: "Laster kortregistrering …",
+    verifying: "Bekrefter kortet …",
+    totalLabel: "Reserveres, trekkes ikke",
+    successTitle: "Kortet er lagret",
+    pendingTitle: "Kortet behandles",
+    errorTitle: "Kortet ble ikke lagret",
+    pending: "Kortet er mottatt og under behandling. Du får beskjed så snart det er bekreftet.",
+    refused: "Kortet ble avvist. Prøv et annet kort eller kontakt banken din.",
+    cancelled: "Kortregistreringen ble avbrutt.",
+    failed: "Kortet kunne ikke lagres. Prøv igjen om litt.",
+    startFailed: "Vi fikk ikke startet kortregistreringen. Prøv igjen om litt.",
+    sdkError: "Noe gikk galt med kortregistreringen. Last siden på nytt og prøv igjen.",
+    redirectFailed: "Vi fikk ikke bekreftet kortet. Ingenting er trukket. Prøv igjen om litt.",
+    fallbackName: "Kortregistrering",
+  },
+} as const;
+
+/** What the page says under the amount on a card registration. */
+const SETUP_NOTE = {
+  charged: "Kortet lagres for senere trekk. Beløpet bekrefter at kortet er ditt.",
+  cancel:
+    "Kortet lagres for senere trekk. Beløpet reserveres for å bekrefte kortet og frigis igjen. Det trekkes ikke.",
+  zero: "Kortet lagres for senere trekk. Ingenting trekkes nå.",
 } as const;
 
 type Text = (typeof TEXT)[keyof typeof TEXT];
@@ -111,7 +140,10 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const redirectHandledRef = useRef(false);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
-  const text: Text = link.kind === "setup" ? TEXT.setup : TEXT.payment;
+  const text: Text =
+    link.kind === "setup" ? (link.cardCheck ? TEXT.setupNoCharge : TEXT.setup) : TEXT.payment;
+  // A check at 0 has no amount to show: "0,00 kr" under a heading is a price.
+  const zeroCheck = link.kind === "setup" && link.cardCheck === "zero";
 
   useEffect(() => {
     let cancelled = false;
@@ -205,6 +237,12 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
           onPaymentFailed: (data) =>
             setStatus(messageForResultCode(data?.resultCode ?? "", text)),
           onError: reportAdyenError,
+          // With amount 0 the button has no amount to print and falls back to
+          // the library's own wording for a preauthorisation. Nothing is
+          // authorised here, so it says what the button does.
+          ...(zeroCheck
+            ? { translations: { "nb-NO": { confirmPreauthorization: "Lagre kortet" } } }
+            : {}),
         });
 
         if (cancelled || !containerRef.current) return;
@@ -248,7 +286,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
         // Drop-in var allerede fjernet.
       }
     };
-  }, [link.id, link.amount, link.currency, text]);
+  }, [link.id, link.amount, link.currency, text, zeroCheck]);
 
   // La success-meldingen stå litt før vi sender kunden tilbake til avsender.
   useEffect(() => {
@@ -298,17 +336,17 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
             ) : null}
           </dl>
 
-          <div className="pay-total">
-            <span className="pay-total-label">{text.totalLabel}</span>
-            <span className="pay-total-value">
-              {formatAmount(link.amount, link.currency)}
-            </span>
-          </div>
+          {zeroCheck ? null : (
+            <div className="pay-total">
+              <span className="pay-total-label">{text.totalLabel}</span>
+              <span className="pay-total-value">
+                {formatAmount(link.amount, link.currency)}
+              </span>
+            </div>
+          )}
 
           {link.kind === "setup" ? (
-            <p className="pay-setup-note">
-              Kortet lagres for senere trekk. Beløpet bekrefter at kortet er ditt.
-            </p>
+            <p className="pay-setup-note">{SETUP_NOTE[link.cardCheck ?? "charged"]}</p>
           ) : null}
 
           {link.invoice_url ? (

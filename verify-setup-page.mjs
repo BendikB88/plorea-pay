@@ -6,7 +6,8 @@
  *
  * A stub of the payments API, the built Next server against it, and four
  * pages: an open registration, a completed one, an expired one, and an
- * ordinary payment link that must read exactly what it read before. No
+ * ordinary payment link that must read exactly what it read before. Then the
+ * two card checks where nothing is charged: reserved and released, and 0. No
  * deploy, no real tenant. The payment itself (Drop-in, the provider) is
  * proved on the API side by scripts/test-own-setup-page.mjs.
  */
@@ -34,6 +35,10 @@ const LINKS = {
   pl_open: { ...base, id: "pl_open", kind: "setup", setupStatus: "pending", product: "Medlemskap" },
   pl_done: { ...base, id: "pl_done", kind: "setup", setupStatus: "completed" },
   pl_gone: { ...base, id: "pl_gone", kind: "setup", setupStatus: "pending", expired: true },
+  // The API's cardCheck (18 December 2026): reserved and released, or 0.
+  pl_cancel: { ...base, id: "pl_cancel", kind: "setup", setupStatus: "pending", cardCheck: "cancel" },
+  pl_zero: { ...base, id: "pl_zero", kind: "setup", setupStatus: "pending", amount: 0, cardCheck: "zero" },
+  pl_payzero: { id: "pl_payzero", reference: "zz-verify-2", product: "Medlemskap", amount: 49900, currency: "NOK", environment: "test", status: "active", cardCheck: "zero" },
   pl_pay: { id: "pl_pay", reference: "zz-verify", product: "Medlemskap", amount: 49900, currency: "NOK", merchantName: "Fjordglott Trevare AS", environment: "test", status: "created", expired: false }
 };
 
@@ -92,6 +97,27 @@ try {
   const pay = await get("/pl_pay");
   check("«Å betale» og «Laster betalingsmåter»", pay.html.includes("Å betale") && pay.html.includes("Laster betalingsmåter"));
   check("ingen kortregistreringstekst", !pay.html.includes("Bekreftelsesbeløp") && !pay.html.includes("Kortet lagres"));
+
+  console.log("\n5. kortsjekk som reserveres og frigis (cardCheck cancel)");
+  const cancel = await get("/pl_cancel");
+  check("200 og siden", cancel.status === 200 && !cancel.html.includes('class="unavailable"'));
+  check("beløpet står der, som reservert", cancel.html.includes("Reserveres, trekkes ikke") && /1,00\s*kr/.test(cancel.html));
+  check("sier at det frigis og ikke trekkes", cancel.html.includes("frigis igjen. Det trekkes ikke."));
+  check("ikke den gamle setningen om at beløpet bekrefter kortet", !cancel.html.includes("Beløpet bekrefter at kortet er ditt") && !cancel.html.includes("Bekreftelsesbeløp"));
+
+  console.log("\n6. kortsjekk på 0 (cardCheck zero)");
+  const zero = await get("/pl_zero");
+  check("200 og siden", zero.status === 200 && !zero.html.includes('class="unavailable"'));
+  check("«Ingenting trekkes nå.»", zero.html.includes("Kortet lagres for senere trekk. Ingenting trekkes nå."));
+  check("ingen beløpslinje i det hele tatt", !zero.html.includes('class="pay-total"') && !zero.html.includes("Bekreftelsesbeløp") && !zero.html.includes("Reserveres"));
+  check("ingen «0,00 kr» og ingen «1,00 kr»", !/[01],00\s*kr/.test(zero.html));
+  check("ingen setning om at et beløp bekrefter eller reserveres", !zero.html.includes("Beløpet"));
+  // Control: the page does print a total line elsewhere, so its absence above is a finding.
+  check("kontroll: den åpne registreringen uten cardCheck har beløpslinja", open.html.includes('class="pay-total"'));
+
+  console.log("\n7. cardCheck leses bare på en kortregistrering");
+  const payZero = await get("/pl_payzero");
+  check("en betalingslenke viser beløpet sitt uansett", payZero.html.includes("Å betale") && /499,00\s*kr/.test(payZero.html) && !payZero.html.includes("Ingenting trekkes"));
 } finally {
   app.kill();
   if (process.platform === "win32") spawn("taskkill", ["/pid", String(app.pid), "/T", "/F"], { shell: true });
