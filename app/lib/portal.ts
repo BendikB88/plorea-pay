@@ -107,6 +107,8 @@ export type PortalCustomer = {
   orgNr: string | null;
   address: PortalAddress | null;
   emailMasked: string | null;
+  /** In full, only in `billing` (Bendik 22 December 2026). */
+  email?: string | null;
 };
 
 export type PortalDocument = {

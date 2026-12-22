@@ -1098,6 +1098,9 @@ body {
 .pt-powered strong {
   color: var(--ink);
 }
+.pt-powered-foot {
+  display: none;
+}
 .pt-legal {
   display: block;
   margin-top: 0.4rem;
@@ -1376,9 +1379,13 @@ body {
   .pt-back {
     margin-bottom: 1rem;
   }
-  .pt-powered {
-    margin-top: 1rem;
-    font-size: 0.82rem;
+  .pt-powered-side {
+    display: none;
+  }
+  .pt-powered-foot {
+    display: block;
+    margin-top: 2.5rem;
+    text-align: center;
   }
   .pt-main {
     padding: 1.75rem 1.25rem 2rem;

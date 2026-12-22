@@ -198,14 +198,7 @@ export default function PortalView({
           ) : null}
           {seller} bruker Done Pay til å ta betalt.
         </p>
-        <p className="pt-powered">
-          Drevet av <strong>Done Pay</strong>
-          <span className="pt-legal">
-            <a href={TERMS_URL} target="_blank" rel="noreferrer">Vilkår</a>
-            {" · "}
-            <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Personvern</a>
-          </span>
-        </p>
+        <Powered className="pt-powered pt-powered-side" />
       </aside>
 
       <div className="pt-main">
@@ -239,7 +232,7 @@ export default function PortalView({
                   </h3>
                   <p className="pt-price">
                     <span className="pt-price-value">{formatAmount(s.amount, s.currency)}</span>{" "}
-                    <span className="pt-price-per">{intervalLabel(s.interval)}</span>
+                    <span className="pt-price-per">{intervalLabel(s.interval)} · inkl. mva.</span>
                   </p>
                   {/* One line that is the subscription itself says nothing the name and price did not. */}
                   {s.lines && s.lines.length && !(s.lines.length === 1 && s.lines[0].quantity === 1
@@ -444,8 +437,23 @@ export default function PortalView({
               </ul>
             </details>
           ) : null}
+          {/* On a phone the left column is the header, so this is the foot. */}
+          <Powered className="pt-powered pt-powered-foot" />
         </div>
       </div>
     </main>
+  );
+}
+
+function Powered({ className }: { className: string }) {
+  return (
+    <p className={className}>
+      Drevet av <strong>Done Pay</strong>
+      <span className="pt-legal">
+        <a href={TERMS_URL} target="_blank" rel="noreferrer">Vilkår</a>
+        {" · "}
+        <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Personvern</a>
+      </span>
+    </p>
   );
 }

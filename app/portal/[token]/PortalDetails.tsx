@@ -155,7 +155,8 @@ export default function PortalDetails({
         setErrors([res.status === 409 ? "Opplysningene kan ikke endres her. Ta kontakt med selgeren." : "Kunne ikke lagre akkurat nå."]);
         return;
       }
-      if (body?.customer) setCurrent(body.customer);
+      // The answer masks the e-mail; the full one is the one just typed, or the one shown before.
+      if (body?.customer) setCurrent({ ...body.customer, email: email.trim() || current?.email || null });
       setEmail("");
       setEditing(false);
       const reg = body?.registry;
@@ -185,7 +186,7 @@ export default function PortalDetails({
             <dt>Org.nr.</dt>
             <dd>{current?.orgNr ?? "–"}</dd>
             <dt>E-post</dt>
-            <dd>{current?.emailMasked ?? "–"}</dd>
+            <dd>{current?.email ?? current?.emailMasked ?? "–"}</dd>
             <dt>Adresse</dt>
             <dd>
               {address?.line1
@@ -235,7 +236,7 @@ export default function PortalDetails({
               type="email"
               autoComplete="email"
               value={email}
-              placeholder={current?.emailMasked ? `Behold ${current.emailMasked}` : ""}
+              placeholder={current?.email || current?.emailMasked ? `Behold ${current?.email ?? current?.emailMasked}` : ""}
               onChange={(e) => setEmail(e.target.value)}
             />
           </label>

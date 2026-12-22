@@ -241,8 +241,8 @@ try {
   check("feilformet: 404 uten kall", c5.status === 404 && apiCalls.length === before5);
 
   console.log("\n7. si opp og firmaopplysninger");
-  check("uten bryterne: ingen Si opp, ingen Firmaopplysninger", !live.html.includes("Si opp") && !live.html.includes("Firmaopplysninger"));
   const p2 = await get(`/portal/${P2}`);
+  check("uten bryterne: ingen Si opp, ingen Oppdater (som p2 med bryterne har)", !live.html.includes("Si opp") && !live.html.includes("Oppdater") && p2.html.includes("Oppdater") && p2.html.includes("Si opp"));
   check("Si opp én gang: bare det aktive, ikke det med utestående betaling", (p2.html.match(/>Si opp</g) ?? []).length === 1);
   check("sagt opp her: «Avsluttes» og «Angre oppsigelsen»", p2.html.includes("Avsluttes ") && p2.html.includes("Angre oppsigelsen"));
   check("et avsluttet abonnement skrevet canceled står blant de avsluttede", p2.html.includes("Avsluttede abonnementer (1)") && p2.html.split("Avsluttede abonnementer (1)")[1].includes("Vinterkort") && !p2.html.split("Avsluttede abonnementer (1)")[0].includes("Vinterkort"));
