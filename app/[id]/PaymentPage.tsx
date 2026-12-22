@@ -92,6 +92,15 @@ const TEXT = {
   },
 } as const;
 
+/**
+ * The card form's language. The library knows Norwegian as "no-NO", not
+ * "nb-NO": it matches the locale against its own list, finds nothing for
+ * "nb-NO" and falls back to English without a warning. That is why the form
+ * said "Card number" and "Pay NOK 1.00" on a Norwegian page (measured
+ * 21 December 2026). The page's locale wins over the session's.
+ */
+const DROPIN_LOCALE = "no-NO";
+
 /** What the page says under the amount on a card registration. */
 const SETUP_NOTE = {
   charged: "Kortet lagres for senere trekk. Beløpet bekrefter at kortet er ditt.",
@@ -193,7 +202,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
           environment: config.environment,
           clientKey: config.clientKey,
           session: { id: sessionId } as { id: string; sessionData: string },
-          locale: "nb-NO",
+          locale: DROPIN_LOCALE,
           countryCode: "NO",
           amount: { value: link.amount, currency: link.currency },
           onPaymentCompleted: (data) => applyResultCode(data.resultCode),
@@ -230,7 +239,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
           environment: session.environment,
           clientKey: session.clientKey,
           session: { id: session.sessionId, sessionData: session.sessionData },
-          locale: "nb-NO",
+          locale: DROPIN_LOCALE,
           countryCode: "NO",
           amount: { value: link.amount, currency: link.currency },
           onPaymentCompleted: (data) => applyResultCode(data.resultCode),
@@ -241,7 +250,7 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
           // the library's own wording for a preauthorisation. Nothing is
           // authorised here, so it says what the button does.
           ...(zeroCheck
-            ? { translations: { "nb-NO": { confirmPreauthorization: "Lagre kortet" } } }
+            ? { translations: { [DROPIN_LOCALE]: { confirmPreauthorization: "Lagre kortet" } } }
             : {}),
         });
 
