@@ -9,6 +9,7 @@ import { notFound } from "next/navigation";
 import LinkUnavailable from "@/app/[id]/LinkUnavailable";
 import { fetchPortal } from "@/app/lib/portal";
 import PortalView from "./PortalView";
+import { BrandAccent } from "@/app/components/BrandAccent";
 
 export const metadata = {
   title: "Kundeside · Done Pay",
@@ -40,5 +41,11 @@ export default async function Page({
     );
   }
 
-  return <PortalView token={token} portal={result.portal} cardJustAdded={kort === "nytt"} />;
+  // The seller's colour, as on the payment page. Renders nothing without one.
+  return (
+    <>
+      <BrandAccent color={result.portal.brandColor} />
+      <PortalView token={token} portal={result.portal} cardJustAdded={kort === "nytt"} />
+    </>
+  );
 }

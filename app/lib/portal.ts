@@ -99,6 +99,9 @@ export type PortalCustomer = {
 export type PortalDocument = {
   documentType: string;
   documentNumber: string | null;
+  /** Invoices and payment requests: `sent`, `overdue`, `paid`, `open` … */
+  status?: string | null;
+  dueDate?: string | null;
   date: string | null;
   amount: number;
   currency: string;
@@ -122,6 +125,8 @@ export type Portal = {
    */
   payments: PortalPayment[] | null;
   paymentsSource: { failed: boolean; truncated: boolean } | null;
+  /** The seller's accent. Only with the history on, and only when the tenant has one. */
+  brandColor?: string;
 };
 
 export type PortalResult =
@@ -168,6 +173,7 @@ export async function fetchPortal(token: string): Promise<PortalResult> {
               truncated: body.paymentsSource?.truncated === true,
             }
           : null,
+        ...(typeof body.brandColor === "string" ? { brandColor: body.brandColor } : {}),
       },
     };
   } catch (err) {
@@ -314,5 +320,39 @@ export function failureText(kind: PortalFailureKind | undefined): string {
       return "Banken avviste betalingen.";
     default:
       return "Betalingen gikk ikke gjennom.";
+  }
+}
+
+/** What a document is, in Norwegian. */
+export function documentTypeLabel(type: string): string {
+  switch (type) {
+    case "invoice":
+      return "Faktura";
+    case "credit_note":
+      return "Kreditnota";
+    case "payment_request":
+      return "Betalingskrav";
+    default:
+      return "Kvittering";
+  }
+}
+
+/** Where an invoice or a payment request stands. Nothing for a receipt or a status we do not know. */
+export function documentStatusLabel(d: PortalDocument): string | null {
+  if (d.documentType === "receipt") return null;
+  switch (d.status) {
+    case "paid":
+      return "Betalt";
+    case "overdue":
+      return "Forfalt";
+    case "sent":
+    case "finalized":
+    case "open":
+      return "Til betaling";
+    case "credited":
+    case "partially_credited":
+      return "Kreditert";
+    default:
+      return null;
   }
 }

@@ -31,6 +31,8 @@
  *      never a word the API did not send as a known kind, the receipt link,
  *      a partial refund, the 100 cap, a source that failed, and on the
  *      subscription what it owes and that the card must be replaced
+ *  10. with it on, invoices, credit notes and payment requests beside the
+ *      receipts, and the seller's colour; without it, receipts only and no colour
  */
 import { spawn } from "node:child_process";
 import http from "node:http";
@@ -75,7 +77,9 @@ const portal = {
     { subscriptionId: "sub_3", title: "Sommerkort", status: "cancelled", amount: 9900, currency: "NOK", interval: "month", card: null }
   ],
   documents: [
-    { documentType: "receipt", documentNumber: "1002", date: "2026-12-01", amount: 49900, currency: "NOK", url: `https://pay.donepay.ai/kvittering/${RCPT}` }
+    { documentType: "receipt", documentNumber: "1002", date: "2026-12-01", amount: 49900, currency: "NOK", url: `https://pay.donepay.ai/kvittering/${RCPT}` },
+    // Never sent without the history, but if it were the old page must not show it.
+    { documentType: "invoice", documentNumber: "F-77", status: "overdue", date: "2026-11-20", amount: 125000, currency: "NOK", url: "https://pay.donepay.ai/faktura/inv_should_not_show" }
   ],
   sources: {},
   cards: [
@@ -111,7 +115,14 @@ const portal3 = {
     { id: "c5", subscriptionId: "sub_c", title: "Medlemskap Gull", date: "2026-10-01T06:00:00Z", amount: 49900, currency: "NOK", status: "failed", failure: "Could not find an acquirer account", receiptUrl: null },
     { id: "c6", subscriptionId: "sub_c", title: "Medlemskap Gull", date: "2026-09-01T06:00:00Z", amount: 49900, currency: "NOK", status: "pending", receiptUrl: null }
   ],
-  paymentsSource: { queried: true, failed: true, truncated: true }
+  paymentsSource: { queried: true, failed: true, truncated: true },
+  brandColor: "#123abc",
+  documents: [
+    { documentType: "receipt", documentNumber: "1002", date: "2026-12-01", amount: 49900, currency: "NOK", url: `https://pay.donepay.ai/kvittering/${RCPT}` },
+    { documentType: "invoice", documentNumber: "F-10", status: "overdue", date: "2026-11-20", amount: 125000, currency: "NOK", url: "https://pay.donepay.ai/faktura/inv_tok_10" },
+    { documentType: "credit_note", documentNumber: "K-3", status: "sent", date: "2026-11-21", amount: -25000, currency: "NOK", url: "https://pay.donepay.ai/faktura/inv_tok_k3" },
+    { documentType: "payment_request", documentNumber: "B-9", status: "open", date: "2026-11-25", amount: 75000, currency: "NOK", url: "https://pay.donepay.ai/krav/krav_tok_9" }
+  ]
 };
 const forwarded = [];
 const apiCalls = [];
@@ -264,8 +275,10 @@ try {
   console.log("\n9. betalingshistorikken");
   check("uten payments i svaret: ingen Betalinger-seksjon", !live.html.includes(">Betalinger<") && !p2.html.includes(">Betalinger<"));
   const p3 = await get(`/portal/${P3}`);
-  const pay = p3.html.split(">Betalinger<")[1]?.split(">Kvitteringer<")[0] ?? "";
-  check("Betalinger-seksjonen står foran kvitteringene", p3.status === 200 && pay.length > 0);
+  // Up to the next section, whatever its heading says.
+  const pay = p3.html.split(">Betalinger<")[1]?.split("</section>")[0] ?? "";
+  check("Betalinger-seksjonen står foran kvitteringene", p3.status === 200 && pay.length > 0
+    && p3.html.indexOf(">Betalinger<") < p3.html.indexOf(">Kvitteringer og fakturaer<"));
   check("betalt, med lenke til kvitteringen", pay.includes(">Betalt<") && pay.includes(`https://pay.donepay.ai/kvittering/${RCPT}`) && pay.includes(">Kvittering<"));
   check("feilet: vår egen setning og forsøket", pay.includes("Det var ikke nok dekning på kortet.") && pay.includes("Forsøk 2."));
   check("ikke trukket: kortet må byttes", pay.includes(">Ikke trukket<") && pay.includes("Kortet kan ikke brukes lenger. Bytt kort for å betale."));
@@ -275,6 +288,16 @@ try {
   check("taket og en kilde som feilet sies", pay.includes("Viser de 100 siste betalingene.") && pay.includes("Noen betalinger kunne ikke hentes akkurat nå."));
   check("abonnementet: utestående beløp og kortet må byttes", /Utestående 998,00\s*kr/.test(p3.html) && p3.html.includes("Kortet må byttes"));
   check("uten historikken: ingen utestående på abonnementet", !live.html.includes("Utestående"));
+
+  console.log("\n10. fakturaer, krav og farge");
+  const docs = p3.html.split(">Kvitteringer og fakturaer<")[1] ?? "";
+  check("med historikken: overskriften sier fakturaer", docs.length > 0);
+  check("fakturaen: type, nummer, Forfalt og lenke", docs.includes("Faktura") && docs.includes("Nr. F-10") && docs.includes(">Forfalt<") && docs.includes("https://pay.donepay.ai/faktura/inv_tok_10"));
+  check("kreditnotaen og kravet med lenke til kravsiden", docs.includes("Kreditnota") && docs.includes("Betalingskrav") && docs.includes(">Til betaling<") && docs.includes("https://pay.donepay.ai/krav/krav_tok_9"));
+  check("tenantens farge på siden", p3.html.includes("#123abc"));
+  const liveDocs = live.html.split(">Kvitteringer<")[1]?.split("</section>")[0] ?? "";
+  check("uten historikken: «Kvitteringer», bare kvitteringer, ingen farge",
+    liveDocs.length > 0 && !liveDocs.includes("inv_should_not_show") && !liveDocs.includes("Faktura") && !live.html.includes("#123abc"));
 
   console.log("\n6. loggen");
   check("ingen portaltoken i serverloggen", ![LIVE, DEAD, BROKEN, NOCHANGE, ODDURL, P2, P3].some(t => log.includes(t)));

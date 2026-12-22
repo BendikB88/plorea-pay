@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { formatAmount } from "@/app/lib/paymentLink";
 import {
   cardText,
+  documentStatusLabel,
+  documentTypeLabel,
   failureText,
   formatPortalDate,
   intervalLabel,
@@ -139,7 +141,13 @@ export default function PortalView({
   const live = subs.filter((s) => !isCancelled(s.status) || isEnding(s));
   const ended = subs.filter((s) => isCancelled(s.status) && !isEnding(s));
   const editable = portal.customerEditable ? subs.filter((s) => !isCancelled(s.status)) : [];
-  const receipts = portal.documents.filter((d) => d.documentType === "receipt" && d.url);
+  /**
+   * With the history on (`payments` is sent) the list is every document the
+   * API gives: invoices, credit notes and payment requests beside the
+   * receipts. Without it, receipts only, exactly as before.
+   */
+  const historyOn = portal.payments !== null;
+  const receipts = portal.documents.filter((d) => (historyOn || d.documentType === "receipt") && d.url);
 
   return (
     <main className="pay-shell">
@@ -363,15 +371,19 @@ export default function PortalView({
 
         <section className="pay-card portal-card" aria-labelledby="portal-receipts">
           <div className="portal-section">
-            <h2 id="portal-receipts" className="portal-title">Kvitteringer</h2>
+            <h2 id="portal-receipts" className="portal-title">{historyOn ? "Kvitteringer og fakturaer" : "Kvitteringer"}</h2>
             {receipts.length ? (
               <ul className="portal-list">
                 {receipts.map((d) => (
-                  <li key={`${d.documentNumber}-${d.date}`} className="portal-row">
+                  <li key={`${d.documentType}-${d.documentNumber}-${d.date}`} className="portal-row">
                     <span>
                       {formatPortalDate(d.date)}
+                      {historyOn ? <span className="portal-muted"> · {documentTypeLabel(d.documentType)}</span> : null}
                       {d.documentNumber ? (
                         <span className="portal-muted"> · Nr. {d.documentNumber}</span>
+                      ) : null}
+                      {historyOn && documentStatusLabel(d) ? (
+                        <span className="portal-badge">{documentStatusLabel(d)}</span>
                       ) : null}
                     </span>
                     <span>
