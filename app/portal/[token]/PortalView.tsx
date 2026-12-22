@@ -4,10 +4,12 @@ import { useEffect, useState } from "react";
 import { formatAmount } from "@/app/lib/paymentLink";
 import {
   cardText,
+  failureText,
   formatPortalDate,
   intervalLabel,
   isCancelled,
   isEnding,
+  paymentStatusLabel,
   statusLabel,
   type Portal,
   type PortalSubscription,
@@ -211,6 +213,10 @@ export default function PortalView({
                           {formatAmount(s.amount, s.currency)} {intervalLabel(s.interval)}
                           {s.card ? ` · ${cardText(s.card)}` : ""}
                           {s.nextChargeAt ? ` · Neste trekk ${formatPortalDate(s.nextChargeAt)}` : ""}
+                          {s.outstanding && s.outstanding.count > 0
+                            ? ` · Utestående ${formatAmount(s.outstanding.amount, s.outstanding.currency ?? s.currency)}`
+                            : ""}
+                          {s.cardNeedsReplacing ? " · Kortet må byttes" : ""}
                           {portal.cancelEnabled && s.cancelable && confirming !== s.subscriptionId ? (
                             <>
                               {" · "}
@@ -296,6 +302,61 @@ export default function PortalView({
                   />
                 ))}
               </ul>
+            </div>
+          </section>
+        ) : null}
+
+        {portal.payments ? (
+          <section className="pay-card portal-card" aria-labelledby="portal-payments">
+            <div className="portal-section">
+              <h2 id="portal-payments" className="portal-title">Betalinger</h2>
+              {portal.payments.length ? (
+                <ul className="portal-list">
+                  {portal.payments.map((p) => (
+                    <li key={p.id} className="portal-payment">
+                      <div className="portal-row">
+                        <span>
+                          {formatPortalDate(p.date)}
+                          <span className="portal-muted"> · {p.title ?? "Abonnement"}</span>
+                        </span>
+                        <span>
+                          {formatAmount(p.amount, p.currency)}{" "}
+                          <span className={`portal-badge portal-badge-${p.status}`}>{paymentStatusLabel(p)}</span>
+                          {p.receiptUrl ? (
+                            <>
+                              {" "}
+                              <a href={p.receiptUrl} target="_blank" rel="noreferrer" className="portal-link">
+                                Kvittering
+                              </a>
+                            </>
+                          ) : null}
+                        </span>
+                      </div>
+                      {p.status === "failed" || p.status === "not_attempted" ? (
+                        <p className="portal-muted portal-small">
+                          {failureText(p.failure)}
+                          {p.attempt ? ` Forsøk ${p.attempt}.` : ""}
+                        </p>
+                      ) : null}
+                      {p.refundedAmount && p.status === "partially_refunded" ? (
+                        <p className="portal-muted portal-small">
+                          {formatAmount(p.refundedAmount, p.currency)} er betalt tilbake.
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="portal-muted">Ingen betalinger ennå.</p>
+              )}
+              {portal.paymentsSource?.truncated ? (
+                <p className="portal-muted portal-small">Viser de 100 siste betalingene.</p>
+              ) : null}
+              {portal.paymentsSource?.failed ? (
+                <p className="portal-muted portal-small">
+                  Noen betalinger kunne ikke hentes akkurat nå. Last inn siden på nytt for å se alle.
+                </p>
+              ) : null}
             </div>
           </section>
         ) : null}

@@ -24,6 +24,13 @@
  *   8. the proxies: cancel, resume and customer pass on the API's answer,
  *      the wrong verb or a strange id is 404 without a call, a 500 is a 502
  *      that says nothing of ours, and the registry checks the nine digits
+ *
+ * The payment history (API portal/history.js, 22 December 2026):
+ *   9. without `payments` in the answer the page is as before; with it, every
+ *      charge with its status in Norwegian, the reason as our own sentence and
+ *      never a word the API did not send as a known kind, the receipt link,
+ *      a partial refund, the 100 cap, a source that failed, and on the
+ *      subscription what it owes and that the card must be replaced
  */
 import { spawn } from "node:child_process";
 import http from "node:http";
@@ -55,6 +62,7 @@ const NOCHANGE = tok("d"); // card change answers 409
 const ODDURL = tok("e");   // card change answers with a URL that is not our card page
 const RCPT = "rcpt_AbCdEfGhIjKlMnOpQrStUv";
 const P2 = tok("f");       // the January parts switched on
+const P3 = tok("g");       // the payment history switched on
 
 const portal = {
   expiresAt: new Date(Date.now() + 3600_000).toISOString(),
@@ -88,6 +96,22 @@ const portal2 = {
       accessEndsAt: new Date(Date.now() + 10 * 86400_000).toISOString(), cancelledInPortal: true, cancelable: false, resumable: true },
     { subscriptionId: "sub_gone", title: "Vinterkort", status: "canceled", amount: 9900, currency: "NOK", interval: "month", accessEndsAt: "2026-01-01T00:00:00Z", cancelable: false, resumable: false }
   ]
+};
+const portal3 = {
+  ...portal,
+  subscriptions: [
+    { subscriptionId: "sub_c", title: "Medlemskap Gull", status: "active", amount: 49900, currency: "NOK", interval: "month", nextChargeAt: "2027-01-01T06:00:00Z", card: { brand: "visa", last4: "4242" },
+      outstanding: { count: 2, amount: 99800, currency: "NOK", oldestPeriodStart: "2026-10-01T00:00:00Z" }, paidUntil: "2026-10-01T00:00:00Z", cardNeedsReplacing: true }
+  ],
+  payments: [
+    { id: "c1", subscriptionId: "sub_c", title: "Medlemskap Gull", date: "2026-12-01T06:00:00Z", amount: 49900, currency: "NOK", status: "paid", receiptUrl: `https://pay.donepay.ai/kvittering/${RCPT}` },
+    { id: "c2", subscriptionId: "sub_c", title: "Medlemskap Gull", date: "2026-11-02T06:00:00Z", amount: 49900, currency: "NOK", status: "failed", failure: "insufficient_funds", attempt: 2, receiptUrl: null },
+    { id: "c3", subscriptionId: "sub_c", title: "Medlemskap Gull", date: "2026-11-01T06:00:00Z", amount: 49900, currency: "NOK", status: "not_attempted", failure: "card_unusable", receiptUrl: null },
+    { id: "c4", subscriptionId: "sub_c", title: "Kredittpakke", date: "2026-10-15T06:00:00Z", amount: 25000, currency: "NOK", status: "partially_refunded", refundedAmount: 10000, receiptUrl: null },
+    { id: "c5", subscriptionId: "sub_c", title: "Medlemskap Gull", date: "2026-10-01T06:00:00Z", amount: 49900, currency: "NOK", status: "failed", failure: "Could not find an acquirer account", receiptUrl: null },
+    { id: "c6", subscriptionId: "sub_c", title: "Medlemskap Gull", date: "2026-09-01T06:00:00Z", amount: 49900, currency: "NOK", status: "pending", receiptUrl: null }
+  ],
+  paymentsSource: { queried: true, failed: true, truncated: true }
 };
 const forwarded = [];
 const apiCalls = [];
@@ -127,6 +151,7 @@ const api = http.createServer((req, res) => {
     if (token === BROKEN) return send(500, { error: "boom" });
     if ([LIVE, NOCHANGE, ODDURL].includes(token)) return send(200, portal);
     if (token === P2) return send(200, portal2);
+    if (token === P3) return send(200, portal3);
     return send(404, { error: "Not found" });
   });
 });
@@ -236,8 +261,23 @@ try {
   const r2 = await fetch(`http://127.0.0.1:${PORT_APP}/api/portal/${P2}/registry/923609016`).then(r => r.json());
   check("registeret: svaret videre, c/o sagt", r2.status === "found" && r2.careOf === true && forwarded.at(-1)?.orgNr === "923609016");
 
+  console.log("\n9. betalingshistorikken");
+  check("uten payments i svaret: ingen Betalinger-seksjon", !live.html.includes(">Betalinger<") && !p2.html.includes(">Betalinger<"));
+  const p3 = await get(`/portal/${P3}`);
+  const pay = p3.html.split(">Betalinger<")[1]?.split(">Kvitteringer<")[0] ?? "";
+  check("Betalinger-seksjonen står foran kvitteringene", p3.status === 200 && pay.length > 0);
+  check("betalt, med lenke til kvitteringen", pay.includes(">Betalt<") && pay.includes(`https://pay.donepay.ai/kvittering/${RCPT}`) && pay.includes(">Kvittering<"));
+  check("feilet: vår egen setning og forsøket", pay.includes("Det var ikke nok dekning på kortet.") && pay.includes("Forsøk 2."));
+  check("ikke trukket: kortet må byttes", pay.includes(">Ikke trukket<") && pay.includes("Kortet kan ikke brukes lenger. Bytt kort for å betale."));
+  check("delvis refundert med beløpet", pay.includes(">Delvis refundert<") && /100,00\s*kr er betalt tilbake/.test(pay));
+  check("en ukjent kategori blir den generelle setningen, aldri teksten", pay.includes("Betalingen gikk ikke gjennom.") && !pay.includes("acquirer"));
+  check("venter: Behandles", pay.includes(">Behandles<"));
+  check("taket og en kilde som feilet sies", pay.includes("Viser de 100 siste betalingene.") && pay.includes("Noen betalinger kunne ikke hentes akkurat nå."));
+  check("abonnementet: utestående beløp og kortet må byttes", /Utestående 998,00\s*kr/.test(p3.html) && p3.html.includes("Kortet må byttes"));
+  check("uten historikken: ingen utestående på abonnementet", !live.html.includes("Utestående"));
+
   console.log("\n6. loggen");
-  check("ingen portaltoken i serverloggen", ![LIVE, DEAD, BROKEN, NOCHANGE, ODDURL, P2].some(t => log.includes(t)));
+  check("ingen portaltoken i serverloggen", ![LIVE, DEAD, BROKEN, NOCHANGE, ODDURL, P2, P3].some(t => log.includes(t)));
 } finally {
   await new Promise(r => { app.once("exit", r); app.kill(); setTimeout(r, 5000); });
   api.close();

@@ -45,6 +45,46 @@ export type PortalSubscription = {
   resumable?: boolean;
   /** Only when the details are editable. The e-mail is masked, the phone never shown. */
   customer?: PortalCustomer | null;
+  /** Only with the payment history on, and only on a subscription that owes something. */
+  outstanding?: { count: number; amount: number; currency: string | null; oldestPeriodStart: string | null };
+  paidUntil?: string | null;
+  cardNeedsReplacing?: boolean;
+};
+
+/** The fixed failure kinds the API sends. The page has one sentence for each. */
+export type PortalFailureKind =
+  | "card_unusable"
+  | "insufficient_funds"
+  | "card_expired"
+  | "authentication_required"
+  | "card_refused"
+  | "payment_error";
+
+export type PortalPaymentStatus =
+  | "paid"
+  | "refunded"
+  | "partially_refunded"
+  | "charged_back"
+  | "pending"
+  | "failed"
+  | "not_attempted"
+  | "cancelled"
+  | "other";
+
+/** One charge on one of the customer's subscriptions. */
+export type PortalPayment = {
+  id: string;
+  subscriptionId: string | null;
+  title: string | null;
+  date: string | null;
+  amount: number;
+  currency: string;
+  status: PortalPaymentStatus;
+  failure?: PortalFailureKind;
+  /** Which try: only on a retry, 2 for the second. */
+  attempt?: number;
+  refundedAmount?: number;
+  receiptUrl: string | null;
 };
 
 export type PortalAddress = { line1?: string; postalCode?: string; city?: string; country?: string };
@@ -76,6 +116,12 @@ export type Portal = {
   subscriptions: PortalSubscription[];
   documents: PortalDocument[];
   cards: PortalCard[];
+  /**
+   * The payment history. `null` when the API did not send it (the tenant has
+   * not turned it on): the page then looks exactly as before.
+   */
+  payments: PortalPayment[] | null;
+  paymentsSource: { failed: boolean; truncated: boolean } | null;
 };
 
 export type PortalResult =
@@ -115,6 +161,13 @@ export async function fetchPortal(token: string): Promise<PortalResult> {
         subscriptions: Array.isArray(body.subscriptions) ? body.subscriptions : [],
         documents: Array.isArray(body.documents) ? body.documents : [],
         cards: Array.isArray(body.cards) ? body.cards : [],
+        payments: Array.isArray(body.payments) ? body.payments : null,
+        paymentsSource: Array.isArray(body.payments)
+          ? {
+              failed: body.paymentsSource?.failed === true,
+              truncated: body.paymentsSource?.truncated === true,
+            }
+          : null,
       },
     };
   } catch (err) {
@@ -216,4 +269,50 @@ export function detailsFieldErrors(fields: unknown): string[] {
     else out.add("Sjekk opplysningene og prøv igjen.");
   }
   return [...out];
+}
+
+/** The status of a payment, in Norwegian. */
+export function paymentStatusLabel(p: PortalPayment): string {
+  switch (p.status) {
+    case "paid":
+      return "Betalt";
+    case "refunded":
+      return "Refundert";
+    case "partially_refunded":
+      return "Delvis refundert";
+    case "charged_back":
+      return "Tilbakeført av banken";
+    case "pending":
+      return "Behandles";
+    case "failed":
+      return "Feilet";
+    case "not_attempted":
+      return "Ikke trukket";
+    case "cancelled":
+      return "Avbrutt";
+    default:
+      return "Ukjent status";
+  }
+}
+
+/**
+ * Why a payment failed, in one sentence the customer can act on. The API
+ * sends a fixed kind and never the provider's own words; anything this page
+ * does not know is the general sentence.
+ */
+export function failureText(kind: PortalFailureKind | undefined): string {
+  switch (kind) {
+    case "card_unusable":
+      return "Kortet kan ikke brukes lenger. Bytt kort for å betale.";
+    case "insufficient_funds":
+      return "Det var ikke nok dekning på kortet.";
+    case "card_expired":
+      return "Kortet er utløpt. Bytt kort for å betale.";
+    case "authentication_required":
+      return "Banken ba om bekreftelse av betalingen.";
+    case "card_refused":
+      return "Banken avviste betalingen.";
+    default:
+      return "Betalingen gikk ikke gjennom.";
+  }
 }

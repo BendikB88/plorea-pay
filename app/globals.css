@@ -903,6 +903,25 @@ body {
   font-size: 0.75rem;
 }
 
+/* The payment history: one row, and under it the reason when it failed. */
+.portal-payment {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.portal-badge-failed,
+.portal-badge-not_attempted,
+.portal-badge-charged_back {
+  background: #fbe9e9;
+  color: #8a1f1f;
+}
+
+.portal-badge-paid {
+  background: #e7f4ec;
+  color: #1d5e36;
+}
+
 .portal-action {
   align-self: flex-start;
   cursor: pointer;
