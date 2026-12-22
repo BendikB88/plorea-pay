@@ -62,7 +62,78 @@ export type PaymentLink = {
    * as before.
    */
   buyerForm?: BuyerForm;
+  /**
+   * A Checkout Session's order (API `checkout/`, 22 December 2026). Absent on
+   * every other link, and then the page is the page it was.
+   */
+  checkout?: CheckoutOrder;
 };
+
+export type CheckoutLocale = "nb-NO" | "en-GB" | "sv-SE";
+
+export type CheckoutOrder = {
+  status: "open" | "processing" | "complete" | "failed" | "expired";
+  title: string;
+  lines: { name: string; quantity: number; unitAmount: number; amount: number; vatRate: number; unit?: string }[];
+  pricesIncludeVat: boolean;
+  currency: string;
+  interval: "month" | "year";
+  subtotal: number;
+  vatAmount: number;
+  vatByRate: { vatRate: number | null; net: number; vat: number }[];
+  total: number;
+  startDate: string;
+  chargesToday: boolean;
+  locale: CheckoutLocale;
+  successUrl?: string;
+  cancelUrl?: string;
+  termsUrl?: string;
+};
+
+const CHECKOUT_STATUSES = ["open", "processing", "complete", "failed", "expired"] as const;
+const CHECKOUT_LOCALES = ["nb-NO", "en-GB", "sv-SE"] as const;
+
+function normalizeCheckout(raw: unknown): CheckoutOrder | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  const status = CHECKOUT_STATUSES.find((s) => s === r.status);
+  const interval = r.interval === "year" ? "year" : r.interval === "month" ? "month" : undefined;
+  if (!status || !interval || !Array.isArray(r.lines)) return undefined;
+  return {
+    status,
+    title: str(r.title) ?? "",
+    lines: (r.lines as Record<string, unknown>[]).map((l) => ({
+      name: str(l.name) ?? "",
+      quantity: num(l.quantity) || 1,
+      unitAmount: num(l.unitAmount),
+      amount: num(l.amount),
+      vatRate: num(l.vatRate),
+      ...(str(l.unit) ? { unit: str(l.unit) } : {}),
+    })),
+    pricesIncludeVat: r.pricesIncludeVat === true,
+    currency: str(r.currency) ?? "NOK",
+    interval,
+    subtotal: num(r.subtotal),
+    vatAmount: num(r.vatAmount),
+    vatByRate: Array.isArray(r.vatByRate)
+      ? (r.vatByRate as Record<string, unknown>[]).map((g) => ({
+          vatRate: typeof g.vatRate === "number" ? g.vatRate : null,
+          net: num(g.net),
+          vat: num(g.vat),
+        }))
+      : [],
+    total: num(r.total),
+    startDate: str(r.startDate) ?? "",
+    chargesToday: r.chargesToday === true,
+    locale: CHECKOUT_LOCALES.find((l) => l === r.locale) ?? "nb-NO",
+    // The two the page navigates to are checked like every redirect here.
+    successUrl: safeRedirectUrl(str(r.successUrl)),
+    cancelUrl: safeRedirectUrl(str(r.cancelUrl)),
+    termsUrl: safeRedirectUrl(str(r.termsUrl)),
+  };
+}
 
 export type BuyerAddress = {
   line1?: string;
@@ -165,6 +236,7 @@ function normalize(id: string, raw: Record<string, unknown>): PaymentLink {
     // Named here like every other field: a field not on this list is dropped
     // without a word (the brandColor lesson, HANDOFF §42.1).
     buyerForm: normalizeBuyerForm(raw.buyerForm),
+    checkout: normalizeCheckout(raw.checkout),
   };
 }
 

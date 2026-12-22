@@ -3,6 +3,8 @@ import { fetchPaymentLink } from "@/app/lib/paymentLink";
 import LinkUnavailable from "./LinkUnavailable";
 import PaymentPage from "./PaymentPage";
 import { BrandAccent } from "@/app/components/BrandAccent";
+import CheckoutPage from "./CheckoutPage";
+import { checkoutText } from "@/app/lib/checkoutText";
 
 export const metadata = {
   title: "Betaling · Plorea",
@@ -25,6 +27,34 @@ export default async function Page({ params }: PageProps<"/[id]">) {
    * was". 410 would be the literal answer and there is no way to send one from
    * here; 404 would be wrong, so the status stays 200 and the page says it.
    */
+  /**
+   * A Checkout Session (API `checkout/`). Its own page in its own language,
+   * and its own words for the states after the card: the card page's «Kortet
+   * er allerede lagret» would be true and say nothing about the subscription.
+   */
+  const order = result.link.checkout;
+  if (order) {
+    const t = checkoutText(order.locale);
+    if (order.status === "expired" || result.link.expired) {
+      return <LinkUnavailable message={t.expiredTitle} body={t.expiredBody} />;
+    }
+    if (order.status === "complete") {
+      return <LinkUnavailable message={t.successTitle} body={t.successBody} />;
+    }
+    if (order.status === "processing") {
+      return <LinkUnavailable message={t.processingTitle} body={t.processingBody} />;
+    }
+    if (order.status === "failed") {
+      return <LinkUnavailable message={t.failedTitle} body={t.failedBody} />;
+    }
+    return (
+      <>
+        <BrandAccent color={result.link.brandColor} />
+        <CheckoutPage link={result.link} order={order} />
+      </>
+    );
+  }
+
   if (result.link.expired) {
     return result.link.kind === "setup" ? (
       <LinkUnavailable

@@ -1402,3 +1402,214 @@ body {
     display: none;
   }
 }
+
+/* ---- Checkout Session: the order page (API checkout/, 22 December 2026) ----
+   Two columns after Chris's checkout for Done: the order on the left, the
+   billing details and the card on the right. One column on a phone. */
+.co-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 100vh;
+}
+.co-summary {
+  background: linear-gradient(160deg, #f1ebfb 0%, #ece6f7 60%, #e7e0f5 100%);
+  padding: 3.5rem 4rem 2rem;
+  display: flex;
+  flex-direction: column;
+}
+.co-form-side {
+  background: var(--surface);
+  padding: 3.5rem 4rem;
+}
+.co-form {
+  max-width: 30rem;
+  display: flex;
+  flex-direction: column;
+}
+.co-merchant {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 3rem;
+}
+.co-back {
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 1.25rem;
+}
+.co-merchant-name {
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+.co-subscribe-to {
+  color: var(--ink-muted);
+  font-size: 1.05rem;
+}
+.co-price {
+  margin: 0.25rem 0 2.5rem;
+}
+.co-price-value {
+  font-size: 2.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.co-price-per {
+  color: var(--ink-muted);
+}
+.co-lines {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-width: 34rem;
+}
+.co-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid rgba(28, 9, 62, 0.12);
+}
+.co-line-name {
+  display: block;
+}
+.co-line-sub {
+  display: block;
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+}
+.co-line-vat {
+  color: var(--ink-muted);
+}
+.co-line-total {
+  font-weight: 700;
+  border-bottom: none;
+}
+.co-line-amount {
+  white-space: nowrap;
+}
+.co-when {
+  color: var(--ink-muted);
+  margin-top: 1rem;
+}
+.co-powered {
+  margin-top: auto;
+  padding-top: 3rem;
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+}
+.co-powered strong {
+  color: var(--ink);
+}
+.co-heading {
+  font-size: 1.35rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+.co-heading-payment {
+  margin-top: 2rem;
+}
+.co-label {
+  font-size: 0.95rem;
+  margin: 1rem 0 0.4rem;
+}
+.co-input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: 0.8rem 1rem;
+  background: #fbfaf9;
+  font: inherit;
+}
+.co-input:focus {
+  outline: 2px solid var(--violet);
+  outline-offset: 0;
+}
+.co-group {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+.co-input-grouped {
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+.co-group > :last-child,
+.co-group > :last-child .co-input-grouped {
+  border-bottom: none;
+}
+.co-orgnr,
+.co-row {
+  display: flex;
+}
+.co-row .co-input-grouped + .co-input-grouped {
+  border-left: 1px solid var(--line);
+}
+.co-lookup {
+  border: none;
+  border-left: 1px solid var(--line);
+  background: transparent;
+  padding: 0 1rem;
+  color: var(--violet);
+  font: inherit;
+  cursor: pointer;
+}
+.co-hint {
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+  margin-top: 0.4rem;
+}
+.co-check {
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-control);
+  padding: 1rem 1.1rem;
+  color: var(--ink-muted);
+  font-size: 0.95rem;
+}
+.co-card {
+  margin-top: 1rem;
+}
+.co-errors {
+  color: #b42318;
+  font-size: 0.92rem;
+  margin-top: 1rem;
+  padding-left: 1.1rem;
+}
+.co-subscribe {
+  margin-top: 1.5rem;
+  border: none;
+  border-radius: 999px;
+  padding: 1rem;
+  background: var(--midnight);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+.co-subscribe:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.co-consent {
+  margin-top: 1rem;
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+  text-align: center;
+}
+.co-consent a {
+  color: var(--violet);
+}
+@media (max-width: 860px) {
+  .co-shell {
+    grid-template-columns: 1fr;
+  }
+  .co-summary,
+  .co-form-side {
+    padding: 2rem 1.25rem;
+  }
+  .co-powered {
+    padding-top: 1.5rem;
+  }
+}
