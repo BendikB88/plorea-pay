@@ -246,11 +246,12 @@ export default function PaymentPage({ link }: { link: PaymentLink }) {
           onPaymentFailed: (data) =>
             setStatus(messageForResultCode(data?.resultCode ?? "", text)),
           onError: reportAdyenError,
-          // With amount 0 the button has no amount to print and falls back to
-          // the library's own wording for a preauthorisation. Nothing is
-          // authorised here, so it says what the button does.
+          // With amount 0 the button reads the library's "payButton.saveDetails"
+          // ("Lagre detaljer" in Norwegian, seen 22 December 2026), not
+          // confirmPreauthorization, which it uses only for a preauthorisation.
+          // Nothing is authorised here, so it says what the button does.
           ...(zeroCheck
-            ? { translations: { [DROPIN_LOCALE]: { confirmPreauthorization: "Lagre kortet" } } }
+            ? { translations: { [DROPIN_LOCALE]: { "payButton.saveDetails": "Lagre kortet" } } }
             : {}),
         });
 
