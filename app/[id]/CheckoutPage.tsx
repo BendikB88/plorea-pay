@@ -130,7 +130,7 @@ export function OrderSummary({ link, order }: { link: PaymentLink; order: Checko
 
       <p className="co-when">{order.chargesToday ? t.chargedToday : t.nothingBefore(startDay)}</p>
 
-      <p className="co-powered">
+      <p className="co-powered co-powered-side">
         {t.poweredBy} <strong>Done Pay</strong>
       </p>
     </section>
@@ -518,6 +518,10 @@ export default function CheckoutPage({ link, order }: { link: PaymentLink; order
             </p>
           </form>
         )}
+        {/* On a phone the order is the header, so this is the foot. */}
+        <p className="co-powered co-powered-foot">
+          {t.poweredBy} <strong>Done Pay</strong>
+        </p>
       </section>
     </main>
   );

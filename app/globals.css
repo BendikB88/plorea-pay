@@ -1501,6 +1501,12 @@ body {
 .co-powered strong {
   color: var(--ink);
 }
+.co-powered-foot {
+  display: none;
+}
+.co-lookup {
+  white-space: nowrap;
+}
 .co-heading {
   font-size: 1.35rem;
   font-weight: 600;
@@ -1604,6 +1610,15 @@ body {
 @media (max-width: 860px) {
   .co-shell {
     grid-template-columns: 1fr;
+    align-content: start;
+  }
+  .co-powered-side {
+    display: none;
+  }
+  .co-powered-foot {
+    display: block;
+    text-align: center;
+    padding-top: 2rem;
   }
   .co-summary,
   .co-form-side {
