@@ -13,23 +13,29 @@ import {
   isEnding,
   paymentStatusLabel,
   statusLabel,
+  subscriptionName,
   type Portal,
+  type PortalCard,
+  type PortalDocument,
   type PortalSubscription,
 } from "@/app/lib/portal";
 import PortalDetails from "./PortalDetails";
 
 const TERMS_URL = "https://done.no/vilkar";
 const PRIVACY_URL = "https://done.no/personvern";
+const RECEIPTS_SHOWN = 5;
 
 /**
- * Betalingskortet (med abonnementene det trekkes for), firmaopplysningene og
- * kvitteringene. Si opp og firmaopplysninger vises bare når API-et sier at
- * tenanten har dem (`cancelEnabled`, `customerEditable`).
+ * The customer portal, laid out after Chris's portal for Done (22 December
+ * 2026): the seller and who is billed on the left, and on the right, in this
+ * order, the subscriptions, the payment methods, the billing details and the
+ * receipts. One column on a phone.
  *
- * Kortbyttet går til vår egen kortside og tilbake hit. Abonnementene flyttes
- * først når det nye kortet er bekreftet, så siden sier «på vei» og ikke
- * «byttet» når kunden kommer tilbake — bekreftelsen kommer fra
- * betalingsleverandøren noen sekunder senere, ikke fra at kunden trykket.
+ * Cancelling and the details are shown only when the API says the tenant has
+ * them (`cancelEnabled`, `customerEditable`). A new card is used from the next
+ * charge: the subscriptions move only when the payment provider has confirmed
+ * it, so the page says «on its way» and not «changed» when the customer
+ * comes back.
  */
 export default function PortalView({
   token,
@@ -43,17 +49,14 @@ export default function PortalView({
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The subscriptions as the page knows them now: a cancel or an undo updates
-  // the one row from the API's answer, without a reload.
   const [subs, setSubs] = useState<PortalSubscription[]>(portal.subscriptions);
+  const [cards, setCards] = useState<PortalCard[]>(portal.cards);
+  const [cardBusy, setCardBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [rowBusy, setRowBusy] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: string; text: string } | null>(null);
+  const [allReceipts, setAllReceipts] = useState(false);
 
-  /**
-   * Si opp og angre. Ingen av dem gjør noe på siden før API-et har svart: en
-   * knapp som sa «sagt opp» før svaret kom, ville løyet den gangen det feilet.
-   */
   async function subscriptionAction(s: PortalSubscription, action: "cancel" | "resume") {
     setRowBusy(s.subscriptionId);
     setRowError(null);
@@ -100,8 +103,6 @@ export default function PortalView({
     }
   }
 
-  // Utløpet er det ene siden vet selv: står den åpen forbi det, sier den fra i
-  // stedet for å la en knapp svare 404.
   useEffect(() => {
     const ms = new Date(portal.expiresAt).getTime() - Date.now();
     if (!Number.isFinite(ms)) return;
@@ -124,298 +125,326 @@ export default function PortalView({
         return;
       }
       if (!res.ok || !body?.url) {
-        setError(body?.error ?? "Kunne ikke starte kortbyttet akkurat nå");
+        setError(body?.error ?? "Kunne ikke åpne kortsiden akkurat nå");
         return;
       }
       window.location.href = body.url;
     } catch {
-      setError("Kunne ikke starte kortbyttet akkurat nå");
+      setError("Kunne ikke åpne kortsiden akkurat nå");
     } finally {
       setBusy(false);
     }
   }
 
-  const seller = portal.seller.name;
-  // Running, or cancelled but paid for until a date still ahead: both are on
-  // the list. The rest has ended.
+  // The default changes on the page only after the API has said yes.
+  async function makeDefault(card: PortalCard) {
+    setCardBusy(card.paymentMethodId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/portal/${encodeURIComponent(token)}/card-default`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentMethodId: card.paymentMethodId }),
+      });
+      if (!res.ok) {
+        setError(res.status === 404 ? "Kortet kan ikke velges her. Last siden på nytt." : "Kunne ikke lagre akkurat nå.");
+        return;
+      }
+      setCards((all) => all.map((c) => ({ ...c, isDefault: c.paymentMethodId === card.paymentMethodId })));
+    } catch {
+      setError("Kunne ikke lagre akkurat nå.");
+    } finally {
+      setCardBusy(null);
+    }
+  }
+
+  const seller = portal.seller.name ?? "Selgeren";
+  const billedAs = portal.billing?.name ?? portal.customer?.name ?? null;
   const live = subs.filter((s) => !isCancelled(s.status) || isEnding(s));
   const ended = subs.filter((s) => isCancelled(s.status) && !isEnding(s));
   const editable = portal.customerEditable ? subs.filter((s) => !isCancelled(s.status)) : [];
-  /**
-   * With the history on (`payments` is sent) the list is every document the
-   * API gives: invoices, credit notes and payment requests beside the
-   * receipts. Without it, receipts only, exactly as before.
-   */
   const historyOn = portal.payments !== null;
-  const receipts = portal.documents.filter((d) => (historyOn || d.documentType === "receipt") && d.url);
+  const documents = portal.documents.filter((d) => (historyOn || d.documentType === "receipt") && d.url);
+  const shownDocuments = allReceipts ? documents : documents.slice(0, RECEIPTS_SHOWN);
+  // «Standard»: the card marked default, else the one the subscriptions are
+  // charged on, which is the default in all but name (most cards carry no flag).
+  const defaultId = (cards.find((c) => c.isDefault) ?? cards.find((c) => c.inUse))?.paymentMethodId ?? null;
+  const byId = new Map(subs.map((s) => [s.subscriptionId, s]));
+
+  // What a receipt is for: the subscription's name, or the kind of document.
+  const documentWhat = (d: PortalDocument) => {
+    const sub = d.subscriptionId ? byId.get(d.subscriptionId) : undefined;
+    if (sub) return subscriptionName(sub);
+    return `${documentTypeLabel(d.documentType)}${d.documentNumber ? ` nr. ${d.documentNumber}` : ""}`;
+  };
 
   return (
-    <main className="pay-shell">
-      <div className="portal">
-        <header className="portal-head">
-          <div className="pay-merchant">
-            <span className="pay-avatar" aria-hidden="true">
-              {(seller ?? "D").trim().charAt(0).toUpperCase()}
-            </span>
-            <div>
-              <p className="pay-merchant-name">{seller ?? "Kundeside"}</p>
-              <p className="portal-sub">Dine abonnementer, kort og kvitteringer</p>
-            </div>
-          </div>
-          {portal.returnUrl ? (
-            <a className="pay-button-secondary" href={portal.returnUrl}>
-              Tilbake
-            </a>
-          ) : null}
-        </header>
-
-        {expired ? (
-          <p className="portal-notice portal-notice-warn" role="status">
-            Lenken er utløpt. Åpne kundesiden på nytt fra der du fikk lenken for å gjøre endringer.
-          </p>
-        ) : null}
-        {cardJustAdded && !expired ? (
-          <p className="portal-notice" role="status">
-            Det nye kortet er registrert. Abonnementene flyttes over så snart betalingsleverandøren
-            har bekreftet det, vanligvis i løpet av et minutt. Oppdater siden for å se det.
-          </p>
-        ) : null}
-
-        <section className="pay-card portal-card" aria-labelledby="portal-cards">
-          <div className="portal-section">
-            <h2 id="portal-cards" className="portal-title">Betalingskort</h2>
-            {portal.cards.length ? (
-              <ul className="portal-list">
-                {portal.cards.map((card) => (
-                  <li key={card.paymentMethodId} className="portal-row">
-                    <span>{cardText(card)}</span>
-                    <span className="portal-muted">
-                      {card.expiryMonth && card.expiryYear
-                        ? `Utløper ${card.expiryMonth}/${String(card.expiryYear).slice(-2)}`
-                        : ""}
-                      {card.inUse ? " · I bruk" : ""}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="portal-muted">Ingen lagrede kort.</p>
-            )}
-
-            {live.length ? (
-              <>
-                <h3 className="portal-subtitle">Abonnementer</h3>
-                <ul className="portal-list">
-                  {live.map((s) => (
-                    <li key={s.subscriptionId}>
-                      <div className="portal-row">
-                        <span>
-                          {s.title ?? "Abonnement"}
-                          {isEnding(s) ? (
-                            <span className="portal-badge">Avsluttes {formatPortalDate(s.accessEndsAt ?? null)}</span>
-                          ) : statusLabel(s.status) ? (
-                            <span className="portal-badge">{statusLabel(s.status)}</span>
-                          ) : null}
-                        </span>
-                        <span className="portal-muted">
-                          {formatAmount(s.amount, s.currency)} {intervalLabel(s.interval)}
-                          {s.card ? ` · ${cardText(s.card)}` : ""}
-                          {s.nextChargeAt ? ` · Neste trekk ${formatPortalDate(s.nextChargeAt)}` : ""}
-                          {s.outstanding && s.outstanding.count > 0
-                            ? ` · Utestående ${formatAmount(s.outstanding.amount, s.outstanding.currency ?? s.currency)}`
-                            : ""}
-                          {s.cardNeedsReplacing ? " · Kortet må byttes" : ""}
-                          {portal.cancelEnabled && s.cancelable && confirming !== s.subscriptionId ? (
-                            <>
-                              {" · "}
-                              <button type="button" className="portal-link-button" disabled={expired || rowBusy !== null}
-                                onClick={() => { setConfirming(s.subscriptionId); setRowError(null); }}>
-                                Si opp
-                              </button>
-                            </>
-                          ) : null}
-                          {portal.cancelEnabled && s.resumable ? (
-                            <>
-                              {" · "}
-                              <button type="button" className="portal-link-button" disabled={expired || rowBusy !== null}
-                                onClick={() => subscriptionAction(s, "resume")}>
-                                {rowBusy === s.subscriptionId ? "Angrer …" : "Angre oppsigelsen"}
-                              </button>
-                            </>
-                          ) : null}
-                        </span>
-                      </div>
-                      {confirming === s.subscriptionId ? (
-                        <div className="portal-confirm" role="group" aria-label="Bekreft oppsigelse">
-                          <p className="portal-small">
-                            Abonnementet avsluttes når perioden du har betalt for er ute
-                            {s.nextChargeAt ? ` (${formatPortalDate(s.nextChargeAt)})` : ""}. Du trekkes ikke mer,
-                            og du får ikke penger tilbake for perioden du er i. Du kan angre fram til da.
-                          </p>
-                          <span className="portal-inline">
-                            <button type="button" className="pay-button" disabled={expired || rowBusy !== null}
-                              onClick={() => subscriptionAction(s, "cancel")}>
-                              {rowBusy === s.subscriptionId ? "Sier opp …" : "Ja, si opp"}
-                            </button>
-                            <button type="button" className="pay-button-secondary" disabled={rowBusy !== null}
-                              onClick={() => setConfirming(null)}>
-                              Avbryt
-                            </button>
-                          </span>
-                        </div>
-                      ) : null}
-                      {rowError?.id === s.subscriptionId ? (
-                        <p className="portal-error" role="alert">{rowError.text}</p>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-
-            <button
-              type="button"
-              className="pay-button-secondary portal-action"
-              onClick={changeCard}
-              disabled={busy || expired}
-            >
-              {busy ? "Åpner kortsiden …" : "Bytt kort"}
-            </button>
-            <p className="portal-muted portal-small">
-              Abonnementene trekkes på kortet de har nå, til det nye kortet er bekreftet.
-            </p>
-            {error ? (
-              <p className="portal-error" role="alert">
-                {error}
-              </p>
-            ) : null}
-          </div>
-        </section>
-
-        {editable.length ? (
-          <section className="pay-card portal-card" aria-labelledby="portal-details">
-            <div className="portal-section">
-              <h2 id="portal-details" className="portal-title">Firmaopplysninger</h2>
-              <p className="portal-muted portal-small">Navnet og adressen kvitteringene skrives ut til.</p>
-              <ul className="portal-list">
-                {editable.map((s) => (
-                  <PortalDetails
-                    key={s.subscriptionId}
-                    token={token}
-                    subscriptionId={s.subscriptionId}
-                    title={s.title ?? "Abonnement"}
-                    initial={s.customer ?? null}
-                    disabled={expired}
-                    onExpired={() => setExpired(true)}
-                  />
-                ))}
-              </ul>
-            </div>
-          </section>
-        ) : null}
-
-        {portal.payments ? (
-          <section className="pay-card portal-card" aria-labelledby="portal-payments">
-            <div className="portal-section">
-              <h2 id="portal-payments" className="portal-title">Betalinger</h2>
-              {portal.payments.length ? (
-                <ul className="portal-list">
-                  {portal.payments.map((p) => (
-                    <li key={p.id} className="portal-payment">
-                      <div className="portal-row">
-                        <span>
-                          {formatPortalDate(p.date)}
-                          <span className="portal-muted"> · {p.title ?? "Abonnement"}</span>
-                        </span>
-                        <span>
-                          {formatAmount(p.amount, p.currency)}{" "}
-                          <span className={`portal-badge portal-badge-${p.status}`}>{paymentStatusLabel(p)}</span>
-                          {p.receiptUrl ? (
-                            <>
-                              {" "}
-                              <a href={p.receiptUrl} target="_blank" rel="noreferrer" className="portal-link">
-                                Kvittering
-                              </a>
-                            </>
-                          ) : null}
-                        </span>
-                      </div>
-                      {p.status === "failed" || p.status === "not_attempted" ? (
-                        <p className="portal-muted portal-small">
-                          {failureText(p.failure)}
-                          {p.attempt ? ` Forsøk ${p.attempt}.` : ""}
-                        </p>
-                      ) : null}
-                      {p.refundedAmount && p.status === "partially_refunded" ? (
-                        <p className="portal-muted portal-small">
-                          {formatAmount(p.refundedAmount, p.currency)} er betalt tilbake.
-                        </p>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="portal-muted">Ingen betalinger ennå.</p>
-              )}
-              {portal.paymentsSource?.truncated ? (
-                <p className="portal-muted portal-small">Viser de 100 siste betalingene.</p>
-              ) : null}
-              {portal.paymentsSource?.failed ? (
-                <p className="portal-muted portal-small">
-                  Noen betalinger kunne ikke hentes akkurat nå. Last inn siden på nytt for å se alle.
-                </p>
-              ) : null}
-            </div>
-          </section>
-        ) : null}
-
-        <section className="pay-card portal-card" aria-labelledby="portal-receipts">
-          <div className="portal-section">
-            <h2 id="portal-receipts" className="portal-title">{historyOn ? "Kvitteringer og fakturaer" : "Kvitteringer"}</h2>
-            {receipts.length ? (
-              <ul className="portal-list">
-                {receipts.map((d) => (
-                  <li key={`${d.documentType}-${d.documentNumber}-${d.date}`} className="portal-row">
-                    <span>
-                      {formatPortalDate(d.date)}
-                      {historyOn ? <span className="portal-muted"> · {documentTypeLabel(d.documentType)}</span> : null}
-                      {d.documentNumber ? (
-                        <span className="portal-muted"> · Nr. {d.documentNumber}</span>
-                      ) : null}
-                      {historyOn && documentStatusLabel(d) ? (
-                        <span className="portal-badge">{documentStatusLabel(d)}</span>
-                      ) : null}
-                    </span>
-                    <span>
-                      {formatAmount(d.amount, d.currency)}{" "}
-                      <a href={d.url ?? "#"} target="_blank" rel="noreferrer" className="portal-link">
-                        Vis
-                      </a>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="portal-muted">Ingen kvitteringer ennå.</p>
-            )}
-            {ended.length ? (
-              <p className="portal-muted portal-small">
-                Avsluttede abonnementer: {ended.map((s) => s.title ?? "Abonnement").join(", ")}
-              </p>
-            ) : null}
-          </div>
-        </section>
-
-        <p className="pay-footer">
-          Drevet av Done Pay <span className="pay-footer-sep">|</span>{" "}
-          <a href={TERMS_URL} target="_blank" rel="noreferrer">
-            Vilkår
-          </a>{" "}
-          <span className="pay-footer-sep">|</span>{" "}
-          <a href={PRIVACY_URL} target="_blank" rel="noreferrer">
-            Personvern
+    <main className="pt-shell">
+      <aside className="pt-side">
+        <div className="pt-merchant">
+          <span className="pt-avatar" aria-hidden="true">{seller.trim().charAt(0).toUpperCase()}</span>
+          <span className="pt-merchant-name">{seller}</span>
+        </div>
+        {portal.returnUrl ? (
+          <a className="pt-back" href={portal.returnUrl}>
+            <span aria-hidden="true">←</span> Tilbake til appen
           </a>
+        ) : null}
+        <p className="pt-intro">
+          {billedAs ? (
+            <>
+              Fakturering for <strong>{billedAs}</strong>.{" "}
+            </>
+          ) : null}
+          {seller} bruker Done Pay til å ta betalt.
         </p>
+        <p className="pt-powered">
+          Drevet av <strong>Done Pay</strong>
+          <span className="pt-legal">
+            <a href={TERMS_URL} target="_blank" rel="noreferrer">Vilkår</a>
+            {" · "}
+            <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Personvern</a>
+          </span>
+        </p>
+      </aside>
+
+      <div className="pt-main">
+        <div className="pt-column">
+          {expired ? (
+            <p className="pt-notice pt-notice-warn" role="status">
+              Lenken er utløpt. Åpne kundesiden på nytt fra der du fikk lenken for å gjøre endringer.
+            </p>
+          ) : null}
+          {cardJustAdded && !expired ? (
+            <p className="pt-notice" role="status">
+              Det nye kortet er registrert. Det brukes fra neste trekk, så snart betalingsleverandøren har
+              bekreftet det, vanligvis i løpet av et minutt. Oppdater siden for å se det.
+            </p>
+          ) : null}
+
+          <section className="pt-section" aria-labelledby="pt-subs">
+            <h2 id="pt-subs" className="pt-label">{live.length > 1 ? "Nåværende abonnementer" : "Nåværende abonnement"}</h2>
+            {live.length ? (
+              live.map((s) => (
+                <article key={s.subscriptionId} className="pt-sub">
+                  <h3 className="pt-sub-name">
+                    {subscriptionName(s)}
+                    {isEnding(s) ? (
+                      <span className="pt-badge">Avsluttes {formatPortalDate(s.accessEndsAt ?? null)}</span>
+                    ) : statusLabel(s.status) ? (
+                      <span className="pt-badge pt-badge-warn">{statusLabel(s.status)}</span>
+                    ) : s.status === "trialing" ? (
+                      <span className="pt-badge">Prøveperiode</span>
+                    ) : null}
+                  </h3>
+                  <p className="pt-price">
+                    <span className="pt-price-value">{formatAmount(s.amount, s.currency)}</span>{" "}
+                    <span className="pt-price-per">{intervalLabel(s.interval)}</span>
+                  </p>
+                  {/* One line that is the subscription itself says nothing the name and price did not. */}
+                  {s.lines && s.lines.length && !(s.lines.length === 1 && s.lines[0].quantity === 1
+                    && s.lines[0].description.trim() === subscriptionName(s)) ? (
+                    <ul className="pt-lines">
+                      {s.lines.map((l, i) => (
+                        <li key={i} className="pt-line">
+                          <span>
+                            {l.description}
+                            {l.quantity > 1 ? <span className="pt-muted"> × {l.quantity}</span> : null}
+                          </span>
+                          <span>{l.amount === null ? "" : formatAmount(l.amount, s.currency)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <p className="pt-renews">
+                    {[
+                      isEnding(s)
+                        ? `Tilgang til ${formatPortalDate(s.accessEndsAt ?? null)}`
+                        : s.nextChargeAt
+                          ? `${s.status === "trialing" ? "Første trekk" : "Fornyes"} ${formatPortalDate(s.nextChargeAt)}`
+                          : "",
+                      s.card ? cardText(s.card) : "",
+                    ].filter(Boolean).join(" · ")}
+                  </p>
+                  {s.outstanding && s.outstanding.count > 0 ? (
+                    <p className="pt-warn">
+                      Utestående {formatAmount(s.outstanding.amount, s.outstanding.currency ?? s.currency)}
+                    </p>
+                  ) : null}
+                  {s.cardNeedsReplacing ? <p className="pt-warn">Kortet må byttes. Legg til et nytt kort under.</p> : null}
+                  {portal.cancelEnabled && (s.cancelable || s.resumable) && confirming !== s.subscriptionId ? (
+                    <p className="pt-actions">
+                      {s.cancelable ? (
+                        <button type="button" className="pt-link" disabled={expired || rowBusy !== null}
+                          onClick={() => { setConfirming(s.subscriptionId); setRowError(null); }}>
+                          Si opp
+                        </button>
+                      ) : null}
+                      {s.resumable ? (
+                        <button type="button" className="pt-link" disabled={expired || rowBusy !== null}
+                          onClick={() => subscriptionAction(s, "resume")}>
+                          {rowBusy === s.subscriptionId ? "Angrer …" : "Angre oppsigelsen"}
+                        </button>
+                      ) : null}
+                    </p>
+                  ) : null}
+                  {confirming === s.subscriptionId ? (
+                    <div className="pt-confirm" role="group" aria-label="Bekreft oppsigelse">
+                      <p>
+                        Abonnementet avsluttes når perioden du har betalt for er ute
+                        {s.nextChargeAt ? ` (${formatPortalDate(s.nextChargeAt)})` : ""}. Du trekkes ikke mer, og
+                        du får ikke penger tilbake for perioden du er i. Du kan angre fram til da.
+                      </p>
+                      <span className="pt-inline">
+                        <button type="button" className="pt-button" disabled={expired || rowBusy !== null}
+                          onClick={() => subscriptionAction(s, "cancel")}>
+                          {rowBusy === s.subscriptionId ? "Sier opp …" : "Ja, si opp"}
+                        </button>
+                        <button type="button" className="pt-button-quiet" disabled={rowBusy !== null}
+                          onClick={() => setConfirming(null)}>
+                          Avbryt
+                        </button>
+                      </span>
+                    </div>
+                  ) : null}
+                  {rowError?.id === s.subscriptionId ? <p className="pt-error" role="alert">{rowError.text}</p> : null}
+                </article>
+              ))
+            ) : (
+              <p className="pt-muted">Ingen aktive abonnementer.</p>
+            )}
+          </section>
+
+          <section className="pt-section" aria-labelledby="pt-cards">
+            <h2 id="pt-cards" className="pt-label">Betalingsmetoder</h2>
+            {cards.length ? (
+              <ul className="pt-cards">
+                {cards.map((card) => (
+                  <li key={card.paymentMethodId} className="pt-card">
+                    <span className="pt-brand" aria-hidden="true">{(card.brand ?? "kort").slice(0, 4).toUpperCase()}</span>
+                    <span className="pt-card-text">{cardText(card)}</span>
+                    <span className="pt-muted pt-card-exp">
+                      {card.expiryMonth && card.expiryYear
+                        ? `Utløper ${String(card.expiryMonth).padStart(2, "0")}/${card.expiryYear}`
+                        : ""}
+                    </span>
+                    {card.paymentMethodId === defaultId ? (
+                      <span className="pt-badge pt-badge-default">Standard</span>
+                    ) : (
+                      <button type="button" className="pt-link pt-card-action" disabled={expired || cardBusy !== null}
+                        onClick={() => makeDefault(card)}>
+                        {cardBusy === card.paymentMethodId ? "Lagrer …" : "Gjør til standard"}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="pt-muted">Ingen lagrede kort.</p>
+            )}
+            <button type="button" className="pt-link pt-add" onClick={changeCard} disabled={busy || expired}>
+              <span aria-hidden="true">+</span> {busy ? "Åpner kortsiden …" : "Legg til betalingsmetode"}
+            </button>
+            <p className="pt-muted pt-small">Det nye kortet brukes fra neste trekk.</p>
+            {error ? <p className="pt-error" role="alert">{error}</p> : null}
+          </section>
+
+          {portal.billing || editable.length ? (
+            <section className="pt-section" aria-labelledby="pt-billing">
+              <h2 id="pt-billing" className="pt-label">Fakturainformasjon</h2>
+              <PortalDetails
+                token={token}
+                subscriptionIds={editable.map((s) => s.subscriptionId)}
+                initial={portal.billing ?? editable[0]?.customer ?? null}
+                disabled={expired}
+                onExpired={() => setExpired(true)}
+              />
+            </section>
+          ) : null}
+
+          <section className="pt-section" aria-labelledby="pt-receipts">
+            <h2 id="pt-receipts" className="pt-label">{historyOn ? "Kvitteringer og fakturaer" : "Kvitteringer"}</h2>
+            {documents.length ? (
+              <ul className="pt-receipts">
+                {shownDocuments.map((d) => (
+                  <li key={`${d.documentType}-${d.documentNumber}-${d.date}`} className="pt-receipt">
+                    <span className="pt-receipt-date">{formatPortalDate(d.date)}</span>
+                    <span className="pt-receipt-what">
+                      {documentWhat(d)}
+                      {historyOn && documentStatusLabel(d) ? <span className="pt-badge">{documentStatusLabel(d)}</span> : null}
+                    </span>
+                    <span className="pt-receipt-amount">{formatAmount(d.amount, d.currency)}</span>
+                    <a href={d.url ?? "#"} target="_blank" rel="noreferrer" className="pt-link">Last ned</a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="pt-muted">Ingen kvitteringer ennå.</p>
+            )}
+            {documents.length > RECEIPTS_SHOWN ? (
+              <button type="button" className="pt-link pt-more" onClick={() => setAllReceipts((v) => !v)}>
+                {allReceipts ? "Vis færre" : `Vis alle (${documents.length})`}
+              </button>
+            ) : null}
+          </section>
+
+          {portal.payments && portal.payments.length ? (
+            <details className="pt-section pt-fold">
+              <summary className="pt-label">Alle betalinger ({portal.payments.length})</summary>
+              <ul className="pt-receipts">
+                {portal.payments.map((p) => {
+                  const sub = p.subscriptionId ? byId.get(p.subscriptionId) : undefined;
+                  return (
+                    <li key={p.id} className="pt-receipt">
+                      <span className="pt-receipt-date">{formatPortalDate(p.date)}</span>
+                      <span className="pt-receipt-what">
+                        {sub ? subscriptionName(sub) : p.title ?? "Betaling"}
+                        <span className={`pt-badge pt-badge-${p.status}`}>{paymentStatusLabel(p)}</span>
+                        {p.status === "failed" || p.status === "not_attempted" ? (
+                          <span className="pt-muted pt-small pt-block">
+                            {failureText(p.failure)}
+                            {p.attempt ? ` Forsøk ${p.attempt}.` : ""}
+                          </span>
+                        ) : null}
+                        {p.refundedAmount && p.status === "partially_refunded" ? (
+                          <span className="pt-muted pt-small pt-block">
+                            {formatAmount(p.refundedAmount, p.currency)} er betalt tilbake.
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="pt-receipt-amount">{formatAmount(p.amount, p.currency)}</span>
+                      {p.receiptUrl ? (
+                        <a href={p.receiptUrl} target="_blank" rel="noreferrer" className="pt-link">Kvittering</a>
+                      ) : <span />}
+                    </li>
+                  );
+                })}
+              </ul>
+              {portal.paymentsSource?.truncated ? <p className="pt-muted pt-small">Viser de 100 siste betalingene.</p> : null}
+              {portal.paymentsSource?.failed ? (
+                <p className="pt-muted pt-small">Noen betalinger kunne ikke hentes akkurat nå. Last inn siden på nytt for å se alle.</p>
+              ) : null}
+            </details>
+          ) : null}
+
+          {ended.length ? (
+            <details className="pt-section pt-fold">
+              <summary className="pt-label">Avsluttede abonnementer ({ended.length})</summary>
+              <ul className="pt-receipts">
+                {ended.map((s) => (
+                  <li key={s.subscriptionId} className="pt-receipt">
+                    <span className="pt-receipt-date">{formatPortalDate(s.accessEndsAt ?? s.cancelledAt)}</span>
+                    <span className="pt-receipt-what">{subscriptionName(s)}</span>
+                    <span className="pt-receipt-amount">
+                      {formatAmount(s.amount, s.currency)} <span className="pt-muted">{intervalLabel(s.interval)}</span>
+                    </span>
+                    <span />
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
       </div>
     </main>
   );

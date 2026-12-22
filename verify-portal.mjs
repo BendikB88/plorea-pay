@@ -199,17 +199,19 @@ try {
   console.log("1. en levende lenke");
   const live = await get(`/portal/${LIVE}`);
   check("200 med selgerens navn", live.status === 200 && live.html.includes("Fjordglott Trevare AS"));
-  check("kortene, og bare det som brukes er «I bruk»", live.html.includes("Visa •••• 4242") && live.html.includes("Mastercard •••• 5454") && (live.html.match(/I bruk/g) ?? []).length === 1);
-  check("abonnementene med beløp, intervall og kort", live.html.includes("Medlemskap Gull") && /499,00\s*kr/.test(live.html) && live.html.includes("per måned"));
+  check("kortene, og det som brukes er «Standard» når ingen er merket", live.html.includes("Visa •••• 4242") && live.html.includes("Mastercard •••• 5454")
+    && (live.html.match(/>Standard</g) ?? []).length === 1 && /4242[\s\S]{0,400}>Standard<[\s\S]{0,800}5454[\s\S]{0,400}Gjør til standard/.test(live.html));
+  check("abonnementene med beløp, intervall og kort", live.html.includes("Medlemskap Gull") && /499,00\s*kr/.test(live.html) && live.html.includes("per mnd"));
   check("en feilet betaling sies med ord", live.html.includes("Betalingen feilet"));
-  check("et avsluttet abonnement står ikke blant de levende", live.html.includes("Avsluttede abonnementer: Sommerkort"));
+  check("et avsluttet abonnement står ikke blant de levende, men sammenfoldet nederst", live.html.includes("Avsluttede abonnementer (1)")
+    && live.html.split("Avsluttede abonnementer (1)")[1].includes("Sommerkort") && !live.html.split("Avsluttede abonnementer (1)")[0].includes("Sommerkort"));
   check("kvitteringen lenker til kvitteringssiden", live.html.includes(`https://pay.donepay.ai/kvittering/${RCPT}`));
   check("tilbakelenken til tenantens app", live.html.includes('href="https://app.example.test/medlem"'));
-  check("Bytt kort", live.html.includes("Bytt kort"));
+  check("Legg til betalingsmetode, nytt kort fra neste trekk", live.html.includes("Legg til betalingsmetode") && live.html.includes("Det nye kortet brukes fra neste trekk."));
   check("noindex", /<meta name="robots" content="noindex, ?nofollow"/.test(live.html));
   check("ingen melding om nytt kort uten ?kort=nytt", !live.html.includes("Det nye kortet er registrert"));
   const back = await get(`/portal/${LIVE}?kort=nytt`);
-  check("tilbake fra kortsiden: «på vei», ikke «byttet»", back.html.includes("Det nye kortet er registrert") && back.html.includes("flyttes over så snart"));
+  check("tilbake fra kortsiden: «på vei», ikke «byttet»", back.html.includes("Det nye kortet er registrert") && back.html.includes("brukes fra neste trekk, så snart"));
 
   console.log("\n2. en død lenke");
   const dead = await get(`/portal/${DEAD}`);
@@ -243,8 +245,8 @@ try {
   const p2 = await get(`/portal/${P2}`);
   check("Si opp én gang: bare det aktive, ikke det med utestående betaling", (p2.html.match(/>Si opp</g) ?? []).length === 1);
   check("sagt opp her: «Avsluttes» og «Angre oppsigelsen»", p2.html.includes("Avsluttes ") && p2.html.includes("Angre oppsigelsen"));
-  check("et avsluttet abonnement skrevet canceled står blant de avsluttede", p2.html.includes("Avsluttede abonnementer: Vinterkort") && !/Vinterkort<!-- -->|>Vinterkort</.test(p2.html.split("Avsluttede abonnementer")[0]));
-  check("firmaopplysninger: navn, org.nr. og maskert e-post", p2.html.includes("Firmaopplysninger") && p2.html.includes("Org.nr. 923609016") && p2.html.includes("k•••@example.test"));
+  check("et avsluttet abonnement skrevet canceled står blant de avsluttede", p2.html.includes("Avsluttede abonnementer (1)") && p2.html.split("Avsluttede abonnementer (1)")[1].includes("Vinterkort") && !p2.html.split("Avsluttede abonnementer (1)")[0].includes("Vinterkort"));
+  check("fakturainformasjon: navn, org.nr. og maskert e-post", p2.html.includes("Fakturainformasjon") && p2.html.includes(">923609016<") && p2.html.includes("k•••@example.test"));
   check("bekreftelsestrinnet står ikke på siden før noen trykker", !p2.html.includes("Ja, si opp"));
 
   console.log("\n8. mellomleddene");
@@ -273,12 +275,12 @@ try {
   check("registeret: svaret videre, c/o sagt", r2.status === "found" && r2.careOf === true && forwarded.at(-1)?.orgNr === "923609016");
 
   console.log("\n9. betalingshistorikken");
-  check("uten payments i svaret: ingen Betalinger-seksjon", !live.html.includes(">Betalinger<") && !p2.html.includes(">Betalinger<"));
+  check("uten payments i svaret: ingen betalingsliste", !live.html.includes("Alle betalinger") && !p2.html.includes("Alle betalinger"));
   const p3 = await get(`/portal/${P3}`);
   // Up to the next section, whatever its heading says.
-  const pay = p3.html.split(">Betalinger<")[1]?.split("</section>")[0] ?? "";
-  check("Betalinger-seksjonen står foran kvitteringene", p3.status === 200 && pay.length > 0
-    && p3.html.indexOf(">Betalinger<") < p3.html.indexOf(">Kvitteringer og fakturaer<"));
+  const pay = p3.html.split("Alle betalinger (")[1]?.split("</details>")[0] ?? "";
+  check("alle betalinger, sammenfoldet etter kvitteringene (Chris' rekkefølge)", p3.status === 200 && pay.length > 0
+    && p3.html.indexOf("Alle betalinger (") > p3.html.indexOf(">Kvitteringer og fakturaer<"));
   check("betalt, med lenke til kvitteringen", pay.includes(">Betalt<") && pay.includes(`https://pay.donepay.ai/kvittering/${RCPT}`) && pay.includes(">Kvittering<"));
   check("feilet: vår egen setning og forsøket", pay.includes("Det var ikke nok dekning på kortet.") && pay.includes("Forsøk 2."));
   check("ikke trukket: kortet må byttes", pay.includes(">Ikke trukket<") && pay.includes("Kortet kan ikke brukes lenger. Bytt kort for å betale."));
@@ -292,7 +294,7 @@ try {
   console.log("\n10. fakturaer, krav og farge");
   const docs = p3.html.split(">Kvitteringer og fakturaer<")[1] ?? "";
   check("med historikken: overskriften sier fakturaer", docs.length > 0);
-  check("fakturaen: type, nummer, Forfalt og lenke", docs.includes("Faktura") && docs.includes("Nr. F-10") && docs.includes(">Forfalt<") && docs.includes("https://pay.donepay.ai/faktura/inv_tok_10"));
+  check("fakturaen: type, nummer, Forfalt og lenke", docs.includes("Faktura") && docs.includes("nr. F-10") && docs.includes(">Forfalt<") && docs.includes("https://pay.donepay.ai/faktura/inv_tok_10"));
   check("kreditnotaen og kravet med lenke til kravsiden", docs.includes("Kreditnota") && docs.includes("Betalingskrav") && docs.includes(">Til betaling<") && docs.includes("https://pay.donepay.ai/krav/krav_tok_9"));
   check("tenantens farge på siden", p3.html.includes("#123abc"));
   const liveDocs = live.html.split(">Kvitteringer<")[1]?.split("</section>")[0] ?? "";

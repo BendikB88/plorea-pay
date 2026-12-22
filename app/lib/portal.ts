@@ -31,8 +31,11 @@ export type PortalSubscription = {
   status: string | null;
   amount: number;
   currency: string;
-  interval: string | null;
+  /** A word (`month`) on older rows, `{ unit, count }` on most. */
+  interval: PortalInterval;
   quantity: number | null;
+  /** With the history on: what the subscription is made of, prices including VAT. */
+  lines?: PortalLine[];
   nextChargeAt: string | null;
   startedAt: string | null;
   cancelledAt: string | null;
@@ -87,6 +90,16 @@ export type PortalPayment = {
   receiptUrl: string | null;
 };
 
+export type PortalInterval = string | { unit?: string | null; count?: number | null } | null;
+
+export type PortalLine = {
+  description: string;
+  quantity: number;
+  unit: string | null;
+  unitAmount: number | null;
+  amount: number | null;
+};
+
 export type PortalAddress = { line1?: string; postalCode?: string; city?: string; country?: string };
 
 export type PortalCustomer = {
@@ -106,6 +119,8 @@ export type PortalDocument = {
   amount: number;
   currency: string;
   url: string | null;
+  /** On a subscription receipt: which subscription it is for. */
+  subscriptionId?: string | null;
 };
 
 export type Portal = {
@@ -125,6 +140,10 @@ export type Portal = {
    */
   payments: PortalPayment[] | null;
   paymentsSource: { failed: boolean; truncated: boolean } | null;
+  /** The customer record or customerRef the session is for. */
+  customer?: { name: string | null } | null;
+  /** Who the customer is billed as. With the history on; null when nothing is known. */
+  billing?: PortalCustomer | null;
   /** The seller's accent. Only with the history on, and only when the tenant has one. */
   brandColor?: string;
 };
@@ -174,6 +193,8 @@ export async function fetchPortal(token: string): Promise<PortalResult> {
             }
           : null,
         ...(typeof body.brandColor === "string" ? { brandColor: body.brandColor } : {}),
+        ...(body.customer && typeof body.customer === "object" ? { customer: { name: body.customer.name ?? null } } : {}),
+        ...(body.billing && typeof body.billing === "object" ? { billing: body.billing } : {}),
       },
     };
   } catch (err) {
@@ -189,10 +210,44 @@ const INTERVALS: Record<string, string> = {
   year: "år",
 };
 
-/** «per måned», eller ingenting for et intervall vi ikke kjenner. */
-export function intervalLabel(interval: string | null): string {
-  const word = interval ? INTERVALS[interval] : undefined;
-  return word ? `per ${word}` : "";
+function intervalUnit(interval: PortalInterval): { unit: string | null; count: number } {
+  if (!interval) return { unit: null, count: 1 };
+  if (typeof interval === "string") return { unit: interval, count: 1 };
+  const count = Number.isInteger(interval.count) && (interval.count as number) > 0 ? (interval.count as number) : 1;
+  return { unit: interval.unit ?? null, count };
+}
+
+/**
+ * «per år», «per mnd», «hver 3. mnd», eller ingenting for et intervall vi ikke
+ * kjenner. Til 22. desember 2026 leste den bare et ord, og et abonnement lagrer
+ * `{ unit, count }`: da sto prisen uten periode på hvert abonnement.
+ */
+export function intervalLabel(interval: PortalInterval): string {
+  const { unit, count } = intervalUnit(interval);
+  const word = unit ? INTERVALS[unit] : undefined;
+  if (!word) return "";
+  const short = unit === "month" ? "mnd" : word;
+  return count === 1 ? `per ${short}` : `hver ${count}. ${short}`;
+}
+
+const GENERIC_TITLES = new Set(["abonnement", "subscription", "medlemskap"]);
+
+/**
+ * What the customer calls the subscription. Its own title, unless it is a word
+ * that says nothing («Abonnement»): then the first line's product, then the
+ * period («Årsabonnement»). Never «Abonnement» alone, which was every row on
+ * bendik-test-504 when Bendik opened it 22 December 2026.
+ */
+export function subscriptionName(s: Pick<PortalSubscription, "title" | "lines" | "interval">): string {
+  const title = s.title?.trim();
+  if (title && !GENERIC_TITLES.has(title.toLowerCase())) return title;
+  const first = s.lines?.find((l) => l.description?.trim());
+  if (first) return first.description.trim();
+  const { unit } = intervalUnit(s.interval);
+  if (unit === "year") return "Årsabonnement";
+  if (unit === "month") return "Månedsabonnement";
+  if (unit === "quarter") return "Kvartalsabonnement";
+  return title || "Abonnement";
 }
 
 /** «Visa •••• 4242», eller «Kort» når vi ikke vet mer. */

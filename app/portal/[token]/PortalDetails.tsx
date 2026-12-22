@@ -32,15 +32,14 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function PortalDetails({
   token,
-  subscriptionId,
-  title,
+  subscriptionIds,
   initial,
   disabled,
   onExpired,
 }: {
   token: string;
-  subscriptionId: string;
-  title: string;
+  /** Every running subscription: the details are saved on each. Empty: read only. */
+  subscriptionIds: string[];
   initial: PortalCustomer | null;
   disabled: boolean;
   onExpired: () => void;
@@ -129,11 +128,21 @@ export default function PortalDetails({
     setErrors([]);
     setSaved(null);
     try {
-      const res = await fetch(
-        `/api/portal/${encodeURIComponent(token)}/subscriptions/${encodeURIComponent(subscriptionId)}/customer`,
-        { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ customer }) }
-      );
-      const body = (await res.json().catch(() => null)) as (Saved & { fields?: unknown }) | null;
+      // One customer, one set of details: saved on every running subscription,
+      // one after the other, and the page stops at the first that says no.
+      let res: Response | null = null;
+      let body: (Saved & { fields?: unknown }) | null = null;
+      let changedAny = false;
+      for (const subscriptionId of subscriptionIds) {
+        res = await fetch(
+          `/api/portal/${encodeURIComponent(token)}/subscriptions/${encodeURIComponent(subscriptionId)}/customer`,
+          { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ customer }) }
+        );
+        body = (await res.json().catch(() => null)) as (Saved & { fields?: unknown }) | null;
+        if (!res.ok) break;
+        if (body?.changed !== false) changedAny = true;
+      }
+      if (!res) return;
       if (res.status === 404) {
         onExpired();
         return;
@@ -151,7 +160,7 @@ export default function PortalDetails({
       setEditing(false);
       const reg = body?.registry;
       setSaved(
-        body?.changed === false
+        !changedAny
           ? "Ingen endringer."
           : reg?.nameDiffers && reg.registryName
             ? `Lagret. Merk: Brønnøysundregistrene har navnet «${reg.registryName}» på dette org.nr.`
@@ -166,22 +175,30 @@ export default function PortalDetails({
 
   const address = current?.address;
   return (
-    <li className="portal-details">
-      <div className="portal-row">
-        <span>{title}</span>
-        {!editing ? (
-          <button type="button" className="portal-link-button" onClick={() => { setEditing(true); setSaved(null); }} disabled={disabled}>
-            Endre
-          </button>
-        ) : null}
-      </div>
+    <div className="portal-details">
+      {saved ? <p className="pt-notice" role="status">{saved}</p> : null}
       {!editing ? (
-        <p className="portal-muted portal-small">
-          {current?.name ?? "Ingen opplysninger"}
-          {current?.orgNr ? ` · Org.nr. ${current.orgNr}` : ""}
-          {address?.line1 ? ` · ${[address.line1, [address.postalCode, address.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")}` : ""}
-          {current?.emailMasked ? ` · ${current.emailMasked}` : ""}
-        </p>
+        <>
+          <dl className="pt-facts">
+            <dt>Firma</dt>
+            <dd>{current?.name ?? "–"}</dd>
+            <dt>Org.nr.</dt>
+            <dd>{current?.orgNr ?? "–"}</dd>
+            <dt>E-post</dt>
+            <dd>{current?.emailMasked ?? "–"}</dd>
+            <dt>Adresse</dt>
+            <dd>
+              {address?.line1
+                ? [address.line1, [address.postalCode, address.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")
+                : "–"}
+            </dd>
+          </dl>
+          {subscriptionIds.length ? (
+            <button type="button" className="pt-link pt-add" onClick={() => { setEditing(true); setSaved(null); }} disabled={disabled}>
+              <span aria-hidden="true">✎</span> Oppdater
+            </button>
+          ) : null}
+        </>
       ) : (
         <div className="portal-form">
           <label className="portal-field">
@@ -240,7 +257,6 @@ export default function PortalDetails({
           </p>
         </div>
       )}
-      {saved ? <p className="portal-notice" role="status">{saved}</p> : null}
-    </li>
+    </div>
   );
 }
