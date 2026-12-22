@@ -117,6 +117,7 @@ const portal3 = {
   ],
   paymentsSource: { queried: true, failed: true, truncated: true },
   brandColor: "#123abc",
+  seller: { name: "Fjordglott Trevare AS", orgNr: null, logoUrl: "https://logos.example.test/fjordglott.png?X-Amz-Signature=abc" },
   documents: [
     { documentType: "receipt", documentNumber: "1002", date: "2026-12-01", amount: 49900, currency: "NOK", url: `https://pay.donepay.ai/kvittering/${RCPT}` },
     { documentType: "invoice", documentNumber: "F-10", status: "overdue", date: "2026-11-20", amount: 125000, currency: "NOK", url: "https://pay.donepay.ai/faktura/inv_tok_10" },
@@ -297,6 +298,10 @@ try {
   check("fakturaen: type, nummer, Forfalt og lenke", docs.includes("Faktura") && docs.includes("nr. F-10") && docs.includes(">Forfalt<") && docs.includes("https://pay.donepay.ai/faktura/inv_tok_10"));
   check("kreditnotaen og kravet med lenke til kravsiden", docs.includes("Kreditnota") && docs.includes("Betalingskrav") && docs.includes(">Til betaling<") && docs.includes("https://pay.donepay.ai/krav/krav_tok_9"));
   check("tenantens farge på siden", p3.html.includes("#123abc"));
+  check("med logo: logoen med navnet som alt-tekst, ikke navnet som tekst, ingen bokstav", /<img[^>]*class="pt-logo"[^>]*src="https:\/\/logos\.example\.test\/fjordglott\.png\?X-Amz-Signature=abc"[^>]*alt="Fjordglott Trevare AS"|<img[^>]*alt="Fjordglott Trevare AS"[^>]*class="pt-logo"/.test(p3.html.replace(/&amp;/g, "&"))
+    && !p3.html.includes("pt-merchant-name") && !p3.html.includes("pt-avatar"));
+  check("uten logo: bare navnet som tekst, ingen bokstav, ingen bilde", live.html.includes('class="pt-merchant-name">Fjordglott Trevare AS<')
+    && !live.html.includes("pt-avatar") && !live.html.includes("pt-logo"));
   const liveDocs = live.html.split(">Kvitteringer<")[1]?.split("</section>")[0] ?? "";
   check("uten historikken: «Kvitteringer», bare kvitteringer, ingen farge",
     liveDocs.length > 0 && !liveDocs.includes("inv_should_not_show") && !liveDocs.includes("Faktura") && !live.html.includes("#123abc"));

@@ -181,9 +181,14 @@ export default function PortalView({
   return (
     <main className="pt-shell">
       <aside className="pt-side">
+        {/* The tenant's logo when it has one, else its name. Never a letter in a box. */}
         <div className="pt-merchant">
-          <span className="pt-avatar" aria-hidden="true">{seller.trim().charAt(0).toUpperCase()}</span>
-          <span className="pt-merchant-name">{seller}</span>
+          {portal.seller.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed link, not a static asset
+            <img className="pt-logo" src={portal.seller.logoUrl} alt={seller} />
+          ) : (
+            <span className="pt-merchant-name">{seller}</span>
+          )}
         </div>
         {portal.returnUrl ? (
           <a className="pt-back" href={portal.returnUrl}>

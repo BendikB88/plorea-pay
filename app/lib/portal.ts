@@ -132,7 +132,8 @@ export type Portal = {
   cancelEnabled: boolean;
   /** The customer may edit the company details on a subscription. */
   customerEditable: boolean;
-  seller: { name: string | null; orgNr: string | null };
+  /** `logoUrl`: the tenant's own logo, a short-lived https link, only when it has one. */
+  seller: { name: string | null; orgNr: string | null; logoUrl?: string };
   subscriptions: PortalSubscription[];
   documents: PortalDocument[];
   cards: PortalCard[];
@@ -183,7 +184,13 @@ export async function fetchPortal(token: string): Promise<PortalResult> {
         returnUrl: typeof body.returnUrl === "string" ? body.returnUrl : null,
         cancelEnabled: body.cancelEnabled === true,
         customerEditable: body.customerEditable === true,
-        seller: { name: body.seller?.name ?? null, orgNr: body.seller?.orgNr ?? null },
+        seller: {
+          name: body.seller?.name ?? null,
+          orgNr: body.seller?.orgNr ?? null,
+          ...(typeof body.seller?.logoUrl === "string" && body.seller.logoUrl.startsWith("https://")
+            ? { logoUrl: body.seller.logoUrl }
+            : {}),
+        },
         subscriptions: Array.isArray(body.subscriptions) ? body.subscriptions : [],
         documents: Array.isArray(body.documents) ? body.documents : [],
         cards: Array.isArray(body.cards) ? body.cards : [],

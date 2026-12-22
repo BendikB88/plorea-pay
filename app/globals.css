@@ -1057,16 +1057,13 @@ body {
   gap: 0.75rem;
   margin-bottom: 2rem;
 }
-.pt-avatar {
-  width: 1.9rem;
-  height: 1.9rem;
-  border-radius: 0.5rem;
-  display: inline-grid;
-  place-items: center;
-  background: var(--gradient, linear-gradient(135deg, #6323dd 0%, #b996f5 100%));
-  color: #fff;
-  font-weight: 700;
-  font-size: 0.95rem;
+.pt-logo {
+  display: block;
+  max-height: 40px;
+  max-width: 220px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
 }
 .pt-merchant-name {
   font-weight: 600;
