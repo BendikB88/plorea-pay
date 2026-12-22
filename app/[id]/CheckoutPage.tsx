@@ -76,7 +76,6 @@ export function OrderSummary({ link, order }: { link: PaymentLink; order: Checko
   const money = (m: number) => formatCheckoutAmount(m, order.currency, order.locale);
   const startDay = formatCheckoutDate(order.startDate, order.locale);
   const seller = link.payeeName ?? link.merchantName ?? "";
-  const initial = seller.trim().charAt(0).toUpperCase() || "•";
   const vatRows = order.vatByRate.filter((g) => g.vatRate !== null && g.vat > 0);
 
   return (
@@ -87,10 +86,13 @@ export function OrderSummary({ link, order }: { link: PaymentLink; order: Checko
             ←
           </a>
         ) : null}
-        <span className="pay-avatar" aria-hidden="true">
-          {initial}
-        </span>
-        <span className="co-merchant-name">{seller}</span>
+        {/* The tenant's logo when it has one, else its name. Never a letter in a box. */}
+        {order.logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed link, not a static asset
+          <img className="co-logo" src={order.logoUrl} alt={seller} />
+        ) : (
+          <span className="co-merchant-name">{seller}</span>
+        )}
       </div>
 
       <p className="co-subscribe-to">{t.subscribeTo(order.title)}</p>

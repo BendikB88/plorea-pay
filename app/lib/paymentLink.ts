@@ -88,6 +88,8 @@ export type CheckoutOrder = {
   successUrl?: string;
   cancelUrl?: string;
   termsUrl?: string;
+  /** The tenant's own logo, a short-lived https link, only when it has one. */
+  logoUrl?: string;
 };
 
 const CHECKOUT_STATUSES = ["open", "processing", "complete", "failed", "expired"] as const;
@@ -132,6 +134,7 @@ function normalizeCheckout(raw: unknown): CheckoutOrder | undefined {
     successUrl: safeRedirectUrl(str(r.successUrl)),
     cancelUrl: safeRedirectUrl(str(r.cancelUrl)),
     termsUrl: safeRedirectUrl(str(r.termsUrl)),
+    logoUrl: typeof r.logoUrl === "string" && r.logoUrl.startsWith("https://") ? r.logoUrl : undefined,
   };
 }
 

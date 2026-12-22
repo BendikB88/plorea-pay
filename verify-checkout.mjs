@@ -57,7 +57,7 @@ const ORDER = {
 };
 const LINKS = {
   pl_plain: { ...base, id: "pl_plain", amount: 100, cardCheck: undefined },
-  pl_en: { ...base, id: "pl_en", checkout: { ...ORDER, locale: "en-GB" }, buyerForm: { mode: "prefill", submitted: false, prefill: { name: "Tester AS", emailMasked: "f•••@tenant.example" } } },
+  pl_en: { ...base, id: "pl_en", checkout: { ...ORDER, locale: "en-GB", logoUrl: "https://logos.example.test/done.png?X-Amz-Signature=abc" }, buyerForm: { mode: "prefill", submitted: false, prefill: { name: "Tester AS", emailMasked: "f•••@tenant.example" } } },
   pl_nb: { ...base, id: "pl_nb", checkout: { ...ORDER, locale: "nb-NO" }, buyerForm: { mode: "prefill", submitted: false } },
   pl_sv: {
     ...base, id: "pl_sv", currency: "NOK", cardCheck: "cancel", amount: 100,
@@ -145,6 +145,8 @@ try {
   check("«Subscribe» og samtykket med selgerens navn", has(en, ">Subscribe<", "By subscribing, you let DONE.AI NORWAY AS charge your card for this and future payments. You can cancel at any time."));
   check("«Read the terms» til termsUrl", has(en, "Read the terms") && en.shown.includes('href="https://crm.example.test/terms"'));
   check("«Powered by Done Pay»", has(en, "Powered by", "Done Pay"));
+  check("med logo: logoen med selgerens navn som alt-tekst, ingen bokstav", /<img[^>]*class="co-logo"[^>]*>/.test(en.shown)
+    && en.shown.includes('alt="DONE.AI NORWAY AS"') && en.shown.includes("logos.example.test/done.png") && !en.shown.includes("pay-avatar") && !en.shown.includes("co-merchant-name"));
 
   console.log("\n3. norsk");
   const nb = await get("/pl_nb");
@@ -153,6 +155,8 @@ try {
   check("skjemaet på norsk", has(nb, "Fakturainformasjon", "Faktura-e-post", "Kvitteringer sendes hit.", "Firmanavn", "Org.nr.", "Slå opp", "Gateadresse", "Norge"));
   check("«Abonner» og samtykket på norsk", has(nb, ">Abonner<", "Ved å abonnere lar du DONE.AI NORWAY AS trekke kortet ditt for denne og fremtidige betalinger. Du kan si opp når som helst."));
   check("ingen vilkårslenke uten termsUrl? (her finnes den)", has(nb, "Les vilkårene"));
+  check("uten logo: navnet som tekst, ingen bokstav, intet bilde", nb.shown.includes('class="co-merchant-name">DONE.AI NORWAY AS<')
+    && !nb.shown.includes("pay-avatar") && !nb.shown.includes("co-logo"));
 
   console.log("\n4. svensk, inkl. mva., trekkes i dag");
   const sv = await get("/pl_sv");

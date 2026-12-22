@@ -1437,6 +1437,14 @@ body {
   text-decoration: none;
   font-size: 1.25rem;
 }
+.co-logo {
+  display: block;
+  max-height: 40px;
+  max-width: 220px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
 .co-merchant-name {
   font-weight: 600;
   text-transform: uppercase;
